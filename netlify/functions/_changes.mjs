@@ -70,6 +70,7 @@ function cleanChange(current, input = {}, session = {}) {
     start,
     end,
     fullDay,
+    ...(session.role === "admin" && input.exactShift === true ? { exactShift: true } : {}),
     note: String(input.note || "").trim().slice(0, 500),
     status: approvedByAdmin ? "approved" : "pending",
     createdAt: String(input.createdAt || new Date().toISOString()),

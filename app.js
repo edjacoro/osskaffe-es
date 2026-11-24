@@ -822,6 +822,8 @@ let sharedStateEtag = null;
 let sharedStateMutationId = null;
 let suppressSharedStateSave = false;
 let sharedMutationQueue = Promise.resolve();
+let sharedMutationEpoch = 0;
+let sharedMutationsInFlight = 0;
 let madridScheduleRetryTimer = null;
 let madridScheduleRetryCount = 0;
 let pendingTeamRecoverySnapshot = { employees: [], profiles: {}, baseSchedules: {}, contracts: {} };
@@ -1981,6 +1983,7 @@ function makeApprovedGridChange({ date, employeeId, action, start, end, note }) 
     start,
     end,
     fullDay: false,
+    exactShift: action === "absence",
     note,
     status: "approved",
     createdAt: timestamp,
@@ -3037,9 +3040,12 @@ function markSharedSaveComplete() {
 }
 
 function enqueueSharedMutation(task) {
+  sharedMutationEpoch += 1;
+  sharedMutationsInFlight += 1;
   const run = sharedMutationQueue.then(task, task);
-  sharedMutationQueue = run.catch(() => {});
-  return run;
+  const tracked = run.finally(() => { sharedMutationsInFlight -= 1; });
+  sharedMutationQueue = tracked.catch(() => {});
+  return tracked;
 }
 
 async function sendSharedMutation(url, body, fallback, method = "PUT") {
@@ -3438,6 +3444,7 @@ function applyApprovedChangesToShifts(initialShifts, approvedChanges) {
       }
       shifts = shifts.filter((shift) => {
         const sameEmployee = shift.employeeId === change.employeeId;
+        if (change.exactShift === true) return !(sameEmployee && shift.start === start && shift.end === end);
         const overlaps = shift.start < end && shift.end > start;
         return !(sameEmployee && overlaps);
       });
@@ -4841,7 +4848,8 @@ async function connectSharedState(role, employeeId = null, authData = {}) {
 }
 
 async function refreshSharedState() {
-  if (!sharedStateEnabled || sharedStateSaving || sharedStatePending) return;
+  if (!sharedStateEnabled || sharedStateSaving || sharedStatePending || sharedMutationsInFlight) return;
+  const requestEpoch = sharedMutationEpoch;
   try {
     const response = await fetch('/api/state', {
       credentials: 'same-origin',
@@ -4857,6 +4865,7 @@ async function refreshSharedState() {
     if (!response.ok) return;
     const payload = await response.json();
     if (!payload.state) return;
+    if (requestEpoch !== sharedMutationEpoch || sharedMutationsInFlight || sharedStatePending || sharedStateSaving) return;
     const incomingRevision = Math.max(0, Number(payload.revision || payload.state?._meta?.revision || 0));
     // Una consulta iniciada antes de guardar no puede reemplazar en pantalla
     // una venta ya confirmada con una versión anterior del estado.

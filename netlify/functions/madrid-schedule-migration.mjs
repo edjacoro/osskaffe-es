@@ -88,7 +88,7 @@ export function applyMadridOctoberScheduleMigration(current = {}, body = {}) {
   else madridPlans.push(plan);
   madridPlans.sort((a, b) => String(a.effectiveFrom).localeCompare(String(b.effectiveFrom)));
 
-  const alreadyApplied = Number(state.madridOctoberScheduleMigrationVersion || 0) >= MIGRATION_VERSION;
+  const alreadyApplied = existingPlanIndex >= 0 || Number(state.madridOctoberScheduleMigrationVersion || 0) >= MIGRATION_VERSION;
   const employeesById = new Map((state.employees || []).map((employee) => [employee.id, employee]));
   const removedChangeIds = [];
   const changes = (state.changes || []).filter((change) => {

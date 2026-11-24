@@ -1024,11 +1024,16 @@ export function mergeAdminState(current, submitted) {
     baseSchedules: { ...(submitted.baseSchedules || {}), ...(current.baseSchedules || {}) },
     contracts: { ...(submitted.contracts || {}), ...(current.contracts || {}) },
     contractHistory: current.contractHistory || submitted.contractHistory || null,
-    changes: mergeRecordsById(submitted.changes || [], current.changes || []),
+    // Las solicitudes se guardan por /api/changes; una copia global antigua no puede reordenarlas ni resucitarlas.
+    changes: current.changes || [],
     schedulePlans: mergeSchedulePlansById(submitted.schedulePlans || {}, current.schedulePlans || {}),
     madridScheduleSeedVersion: Math.max(
       Number(submitted.madridScheduleSeedVersion || 0),
       Number(current.madridScheduleSeedVersion || 0),
+    ),
+    madridOctoberScheduleMigrationVersion: Math.max(
+      Number(submitted.madridOctoberScheduleMigrationVersion || 0),
+      Number(current.madridOctoberScheduleMigrationVersion || 0),
     ),
     locationSettings,
     settings: {

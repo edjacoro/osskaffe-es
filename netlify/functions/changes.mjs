@@ -36,6 +36,7 @@ export default async (request) => {
       .filter(Boolean);
     return response({
       ok: true,
+      revision: Number(state?._meta?.revision || 0),
       change: savedChanges[0] || null,
       changes: savedChanges,
       persistedAt: new Date().toISOString(),
