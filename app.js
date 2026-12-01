@@ -434,7 +434,7 @@ const DEFAULT_SETTINGS = {
   storeLng: "",
   geoRadius: 120,
   lateTolerance: 5,
-  adminPin: "0000",
+  adminPin: "",
   palomaLeaveDate: "2026-07-01",
   holidaySeedVersion: HOLIDAY_SEED_VERSION,
   holidays: DEFAULT_HOLIDAYS_2026,
@@ -942,6 +942,8 @@ const els = {
   backupStatus: document.querySelector("#backupStatus"),
 };
 
+let monthlyHoursAlerts = [];
+const monthlyHoursSession = OssAlerts.createSession();
 startApp();
 
 function startApp() {
@@ -1112,6 +1114,10 @@ function bindEvents() {
   });
 
   els.employeeLegend.addEventListener("click", (event) => {
+    if (event.target.closest("[data-hours-warning]")) {
+      renderMonthlyHoursWarning(true);
+      return;
+    }
     const button = event.target.closest("[data-grid-employee]");
     if (!button) return;
     const hidden = getHiddenGridEmployees();
@@ -1505,6 +1511,7 @@ function setActiveTab(tab) {
     tab = 'fichas';
   }
   activeAdminTab = tab;
+  if (tab !== "schedule") document.querySelector("#monthlyHoursWarning").close();
   if (tab === "finanzas") resetFinTodayView();
   document.querySelectorAll(".nav-item").forEach((button) => {
     button.classList.toggle("is-active", button.dataset.tab === tab);
@@ -1624,6 +1631,8 @@ function renderPdfWeekPicker() {
 function renderLegend() {
   const hidden = getHiddenGridEmployees();
   const monthDays = getMonthDays(activeMonth).map(toDateInput);
+  const alerts = [];
+  const period = monthInputValue(activeMonth);
   els.employeeLegend.innerHTML = getEmployeesForMonth(activeMonth).map((employee) => {
     const totals = monthDays.reduce((result, dateKey) => {
       const dayShifts = getShiftsForDate(dateKey).filter((shift) => shift.employeeId === employee.id);
@@ -1631,21 +1640,30 @@ function renderLegend() {
       if (dayShifts.length) result.days += 1;
       return result;
     }, { hours: 0, days: 0 });
+    const warning = appRole === "admin" && OssAlerts.rules.monthlyHours({
+      employee, assigned: totals.hours, history: state.monthlyHoursLimits,
+      location: activeLocationId, period,
+    });
+    if (warning) alerts.push(warning);
     const isHidden = hidden.has(employee.id);
     return `
-      <button class="legend-item legend-toggle${isHidden ? " is-off" : ""}" type="button"
+      <div class="monthly-hours-legend"><button class="legend-item legend-toggle${isHidden ? " is-off" : ""}" type="button"
         data-grid-employee="${employee.id}" aria-pressed="${isHidden ? "false" : "true"}"
         title="${isHidden ? "Mostrar" : "Ocultar"} a ${escapeHtml(employee.label)} en esta grilla">
         <span class="legend-swatch" style="background:${employee.color}"></span>
         <span class="legend-copy">
           <strong>${escapeHtml(employee.label)}</strong>
           ${appRole === "admin"
-            ? `<small title="Días con turnos programados o aprobados">${formatHours(totals.hours)}/mes (${totals.days} d)</small>`
+            ? `<small class="${warning ? "monthly-hours-excess" : ""}" title="Días con turnos programados o aprobados">${formatHours(totals.hours)}/mes (${totals.days} d)</small>`
             : `<small>${formatHours(totals.hours)} este mes</small>`}
         </span>
       </button>
+      ${warning ? `<button class="mini-button monthly-hours-excess" type="button" data-hours-warning aria-label="Ver exceso de ${escapeHtml(employee.label)}" title="${hoursAlertValue(warning.assigned)} / ${hoursAlertValue(warning.permitted)}. Exceso: ${hoursAlertValue(warning.excess)}">⚠</button>` : ""}
+      </div>
     `;
   }).join("");
+  monthlyHoursAlerts = alerts;
+  renderMonthlyHoursWarning();
 }
 
 function getHiddenGridEmployees() {
@@ -4887,6 +4905,9 @@ async function refreshSharedState() {
 }
 
 async function disconnectSharedState(options = {}) {
+  monthlyHoursSession.reset();
+  document.querySelector("#monthlyHoursWarning").close();
+  document.querySelector("#monthlyHoursEditor").close();
   backgroundCoordinator.stop("shared-state");
   backgroundCoordinator.stop("bistro-sync");
   backgroundCoordinator.stop("bistro-status-overview");
@@ -5827,9 +5848,9 @@ async function tryAdminPin() {
   const pinInput = document.querySelector("#adminPinInput");
   const pinError = document.querySelector("#pinError");
   const pin = pinInput.value.trim();
-  const correct = state.settings.adminPin || "0000";
+  const correct = state.settings.adminPin;
   const sharedLogin = await connectSharedState('admin');
-  if (sharedLogin.authenticated && (sharedLogin.available || pin === correct)) {
+  if (sharedLogin.authenticated && (sharedLogin.available || (correct && pin === correct))) {
     pinError.hidden = true;
     showLocationStep("admin");
     if (sharedLogin.recoveredTeamMembers) {
@@ -7712,7 +7733,9 @@ function renderContratosPanel() {
 
 function renderAdminFichas() {
   const container = document.querySelector("#fichasGrid");
-  if (!container) return;
+  if (!container || appRole !== "admin") return;
+  container.addEventListener("click", openMonthlyHoursFromFicha);
+
   const today = toDateInput(new Date());
 
   if (activeAdminFichaEditId) {
@@ -7775,6 +7798,7 @@ function renderAdminFichas() {
         </div>
         <div class="ficha-body" data-ficha-view="${emp.id}"${isEditing ? ' hidden' : ''}>
           ${rows}
+          <button class="mini-button" type="button" data-monthly-hours-employee="${escapeHtml(emp.id)}">Control de horas mensuales</button>
           <div class="ficha-schedule-summary">
             <span class="ficha-label">Grilla base</span>
             <strong>${escapeHtml(getBaseScheduleSummary(emp.id))}</strong>
@@ -12643,4 +12667,103 @@ function downloadCsv(rows, filename) {
 
 function formatEur(value) {
   return Number(value).toLocaleString('es-ES', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function hoursAlertValue(hours) {
+  return `${Number(hours.toFixed(9)).toLocaleString("es-ES", { maximumFractionDigits: 9 })} h`;
+}
+
+function renderMonthlyHoursWarning(manual = false) {
+  const dialog = document.querySelector("#monthlyHoursWarning");
+  if (appRole !== "admin" || activeAdminTab !== "schedule") {
+    dialog.close();
+    return;
+  }
+  const period = monthInputValue(activeMonth);
+  const scope = `${activeLocationId}:${period}`;
+  const alerts = monthlyHoursSession.evaluate(scope, monthlyHoursAlerts);
+  if (!alerts.length || (!manual && !alerts.some((alert) => !alert.seen)
+      && (!dialog.open || dialog.dataset.scope !== scope))) {
+    dialog.close();
+    return;
+  }
+  dialog.dataset.scope = scope;
+  dialog.querySelector("[data-hours-context]").textContent =
+    `${getLocation().label} · ${MONTH_NAMES[activeMonth.getMonth()]} ${activeMonth.getFullYear()}`;
+  dialog.querySelector("tbody").innerHTML = alerts.map((alert) => `<tr>
+    <th scope="row">${escapeHtml(alert.label)}</th>
+    <td>${hoursAlertValue(alert.permitted)}</td>
+    <td>${hoursAlertValue(alert.assigned)}</td>
+    <td class="monthly-hours-excess">+${hoursAlertValue(alert.excess)}</td>
+  </tr>`).join("");
+  dialog.querySelector("[data-hours-ok]").onclick = () => {
+    monthlyHoursSession.acknowledge(scope, alerts);
+    dialog.close();
+  };
+  if (!dialog.open) {
+    const focused = document.activeElement;
+    dialog.show();
+    if (focused && focused !== document.body && focused.isConnected) focused.focus({ preventScroll: true });
+  }
+}
+
+function openMonthlyHoursFromFicha(event) {
+  const button = event.target.closest("[data-monthly-hours-employee]");
+  if (!button || appRole !== "admin") return;
+  const employeeId = button.dataset.monthlyHoursEmployee;
+  const employee = state.employees.find((item) => item.id === employeeId);
+  if (!employee) return;
+
+  const dialog = document.querySelector("#monthlyHoursEditor");
+  const form = dialog.querySelector("form");
+  const { month, enabled, contract, extra, total } = form.elements;
+  const status = form.querySelector("[data-hours-error]");
+  const updateTotal = () => {
+    const sum = contract.valueAsNumber + extra.valueAsNumber;
+    total.value = Number.isFinite(sum) && contract.validity.valid && extra.validity.valid
+      ? hoursAlertValue(sum) : "—";
+  };
+  function loadPeriod() {
+    if (!month.validity.valid) return;
+    const limit = OssAlerts.limitFor(state.monthlyHoursLimits, employeeId, month.value);
+    enabled.checked = limit.enabled;
+    contract.value = limit.contract;
+    extra.value = limit.extra;
+    status.textContent = "";
+    updateTotal();
+  }
+  month.value = monthInputValue(activeMonth);
+  form.querySelector("[data-hours-employee]").textContent = employee.label;
+  month.onchange = loadPeriod;
+  form.oninput = updateTotal;
+  form.querySelector("[data-hours-cancel]").onclick = () => dialog.close();
+  form.onsubmit = async (submitEvent) => {
+    submitEvent.preventDefault();
+    if (appRole !== "admin") return;
+    const body = {
+      employeeId, month: month.value, enabled: enabled.checked,
+      contract: contract.valueAsNumber, extra: extra.valueAsNumber,
+    };
+    if (!Number.isFinite(body.contract + body.extra)) return;
+    const controls = [...form.querySelectorAll("input, button")];
+    controls.forEach((control) => { control.disabled = true; });
+    dialog.oncancel = (cancelEvent) => cancelEvent.preventDefault();
+    status.textContent = "Guardando…";
+    const result = await sendSharedMutation("/api/monthly-hours-limit", body, "No se pudo guardar el límite.");
+    controls.forEach((control) => { control.disabled = false; });
+    dialog.oncancel = null;
+    if (!result.ok) {
+      status.textContent = result.error;
+      return;
+    }
+    const history = state.monthlyHoursLimits ||= {};
+    const record = result.payload?.record || { enabled: body.enabled, contract: body.contract, extra: body.extra };
+    history[employeeId] = { ...history[employeeId], [body.month]: record };
+    if (!result.local) sharedStateEtag = null;
+    saveState({ shared: false });
+    dialog.close();
+    if (activeAdminTab === "schedule") renderLegend();
+  };
+  loadPeriod();
+  dialog.showModal();
 }

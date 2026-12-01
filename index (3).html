@@ -1,0 +1,1322 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ÖSS Kaffe | Grilla del Team</title>
+    <meta name="theme-color" content="#2d4f5c" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="ÖSS Kaffe App" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/app-icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css?v=53" />
+    <!-- SheetJS para leer archivos Excel (.xlsx) -->
+    <script src="xlsx.full.min.js"></script>
+  </head>
+  <body>
+
+    <!-- ===== PANTALLA DE ROL ===== -->
+    <div id="role-screen">
+      <div class="role-card">
+        <div class="role-brand-mark">
+          <svg class="oss-isotipo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 82 52" aria-hidden="true">
+            <path fill="currentColor" d="M0,7 Q0,0 7,0 L75,0 Q82,0 82,7 L82,17 Q82,22 75,22 L64,22 L56,46 Q54,52 50,52 L16,52 Q12,52 10,46 L0,7 Z"/>
+          </svg>
+        </div>
+        <h2 class="role-title">ÖSS Kaffe</h2>
+
+        <div id="roleStep1">
+          <p class="role-subtitle">¿Cómo entrás?</p>
+          <div class="role-btn-group">
+            <button class="role-btn" id="chooseEmployee" type="button">Soy del Team</button>
+            <button class="role-btn role-btn-muted" id="chooseAdmin" type="button">Administrador</button>
+            <button class="role-link role-visit-link" id="chooseVisit" type="button">Visita</button>
+          </div>
+          <div class="install-app" id="installApp">
+            <button class="install-app-button" id="installAppButton" type="button">Instalar ÖSS Kaffe App</button>
+            <p class="install-app-help" id="installAppHelp" role="status" hidden></p>
+          </div>
+        </div>
+
+        <div id="roleStepEmployee" hidden>
+          <button class="role-back-button" id="backToStep1a" type="button" aria-label="Volver al menú anterior">&#8249; Volver</button>
+          <p class="role-subtitle">¿Quién sos?</p>
+          <div class="role-btn-group" id="empChoiceButtons"></div>
+        </div>
+
+        <div id="roleStepAdmin" hidden>
+          <button class="role-back-button" id="backToStep1b" type="button" aria-label="Volver al menú anterior">&#8249; Volver</button>
+          <p class="role-subtitle">PIN de administrador</p>
+          <input id="adminPinInput" type="password" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="off" />
+          <p id="pinError" class="pin-error" hidden>PIN incorrecto. Intentá de nuevo.</p>
+          <button class="role-btn" id="submitPin" type="button">Entrar como admin</button>
+        </div>
+
+        <div id="roleStepEmployeeLogin" hidden>
+          <button class="role-back-button" id="backFromEmployeeLogin" type="button" aria-label="Volver a empleados">&#8249; Volver</button>
+          <p class="role-subtitle" id="employeeLoginTitle">Acceso del empleado</p>
+          <input class="role-password-input" id="employeePasswordInput" type="password" minlength="4" placeholder="Contraseña" autocomplete="current-password" />
+          <p id="employeeLoginError" class="pin-error" hidden></p>
+          <button class="role-btn" id="submitEmployeeLogin" type="button">Entrar</button>
+        </div>
+
+        <div id="roleStepEmployeeSetup" class="role-setup-step" hidden>
+          <button class="role-back-button" id="backFromEmployeeSetup" type="button" aria-label="Volver a empleados">&#8249; Volver</button>
+          <p class="role-subtitle" id="employeeSetupTitle">Configura tu acceso</p>
+          <div class="role-setup-grid">
+            <label>Nombre completo<input id="setupFullName" type="text" required /></label>
+            <label>Teléfono<input id="setupPhone" type="tel" required /></label>
+            <label>Email<input id="setupEmail" type="email" required /></label>
+            <label>DNI / NIE<input id="setupDni" type="text" required /></label>
+            <label>Área<select id="setupArea"><option value="Barista">Barista</option><option value="Pasteleria">Pastelería</option></select></label>
+            <label>Contraseña<input id="setupPassword" type="password" minlength="4" required /></label>
+            <label>Confirmar contraseña<input id="setupPasswordConfirm" type="password" minlength="4" required /></label>
+          </div>
+          <p id="employeeSetupError" class="pin-error" hidden></p>
+          <button class="role-btn" id="submitEmployeeSetup" type="button">Guardar y entrar</button>
+        </div>
+
+        <div id="roleStepVisit" hidden>
+          <button class="role-back-button" id="backFromVisit" type="button" aria-label="Volver al menú anterior">&#8249; Volver</button>
+          <p class="role-subtitle">Acceso de visita</p>
+          <input class="role-password-input" id="visitPasswordInput" type="password" minlength="4" placeholder="Contraseña" autocomplete="current-password" />
+          <p id="visitLoginError" class="pin-error" hidden></p>
+          <button class="role-btn role-btn-muted" id="submitVisitLogin" type="button">Entrar como visita</button>
+        </div>
+
+        <div id="roleStepLocation" hidden>
+          <button class="role-back-button" id="backFromLocation" type="button" aria-label="Volver al paso anterior">&#8249; Volver</button>
+          <p class="role-subtitle">Elegí sucursal</p>
+          <div class="role-btn-group">
+            <button class="role-btn" data-location-choice="barcelona" type="button">Barcelona</button>
+            <button class="role-btn role-btn-muted" data-location-choice="madrid" type="button">Madrid</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== APP EMPLEADO ===== -->
+    <div id="employee-app" hidden>
+      <header class="emp-header">
+        <div class="emp-brand">
+          <div class="emp-brand-mark">
+            <svg class="oss-isotipo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 84" aria-hidden="true">
+              <path fill="currentColor" d="M0,6 Q0,0 6,0 L84,0 Q90,0 90,6 L90,14 Q90,20 84,20 L72,20 L63,76 Q61,82 55,82 L21,82 Q15,82 13,76 L0,6 Z"/>
+            </svg>
+          </div>
+          <div>
+            <strong id="empGreeting">Hola</strong>
+            <span>ÖSS Kaffe</span>
+          </div>
+        </div>
+        <button class="emp-exit-btn" id="empExit" type="button">Salir</button>
+      </header>
+
+      <nav class="emp-tabs" aria-label="Secciones">
+        <button class="emp-tab is-active" data-emp-tab="today" type="button">Hoy</button>
+        <button class="emp-tab" data-emp-tab="pastry" type="button" hidden>Pastelería</button>
+        <button class="emp-tab" data-emp-tab="punch" type="button">Fichar</button>
+        <button class="emp-tab" data-emp-tab="schedule" type="button">Mis turnos</button>
+        <button class="emp-tab" data-emp-tab="hours" type="button">Mis horas</button>
+        <button class="emp-tab" data-emp-tab="changes" type="button">Cambios</button>
+        <button class="emp-tab" data-emp-tab="profile" type="button">Perfil</button>
+      </nav>
+
+      <main class="emp-main">
+        <section class="emp-panel is-visible" data-emp-panel="today">
+          <div id="empTodayCard"></div>
+          <div id="empTeamCard"></div>
+        </section>
+
+        <section class="emp-panel" data-emp-panel="pastry">
+          <div id="empPastryContent"></div>
+        </section>
+
+        <section class="emp-panel" data-emp-panel="punch">
+          <div class="emp-punch-card">
+            <p class="emp-punch-who" id="empPunchWho"></p>
+            <div class="emp-punch-btns">
+              <button class="emp-punch-btn emp-punch-in" id="empPunchIn" type="button">Entrada</button>
+              <button class="emp-punch-btn emp-punch-out" id="empPunchOut" type="button">Salida</button>
+            </div>
+            <p class="emp-geo-note" id="empGeoNote">La ubicación se valida al fichar.</p>
+          </div>
+          <div class="list-surface" style="margin-top:16px">
+            <div class="list-heading"><h3>Mis fichajes recientes</h3></div>
+            <div id="empPunchList" class="event-list"></div>
+          </div>
+        </section>
+
+        <section class="emp-panel" data-emp-panel="schedule">
+          <div class="emp-month-nav">
+            <button class="icon-button" id="empPrevMonth" type="button">&#8249;</button>
+            <strong id="empMonthLabel"></strong>
+            <button class="icon-button" id="empNextMonth" type="button">&#8250;</button>
+          </div>
+          <div id="empScheduleList"></div>
+        </section>
+
+        <section class="emp-panel" data-emp-panel="hours">
+          <div class="emp-month-nav">
+            <button class="icon-button" id="empHoursPrevMonth" type="button">&#8249;</button>
+            <strong id="empHoursMonthLabel"></strong>
+            <button class="icon-button" id="empHoursNextMonth" type="button">&#8250;</button>
+          </div>
+          <div id="empHoursContent"></div>
+        </section>
+
+        <section class="emp-panel" data-emp-panel="changes">
+          <div class="form-surface">
+            <h3>Solicitar cambio</h3>
+            <form id="empChangeForm">
+              <div class="form-grid">
+                <label>Fecha desde<input id="empChangeDate" type="date" required /></label>
+                <label data-emp-change-end-date hidden>Fecha hasta<input id="empChangeDateEnd" type="date" /></label>
+                <label>Motivo
+                  <select id="empChangeReason">
+                    <option>Franco</option>
+                    <option>Enfermedad</option>
+                    <option>Cambio de turno</option>
+                    <option>Vacaciones</option>
+                    <option>Licencia</option>
+                    <option>Extra</option>
+                  </select>
+                </label>
+                <label data-emp-change-time>Desde<input id="empChangeStart" type="time" value="08:00" required /></label>
+                <label data-emp-change-time>Hasta<input id="empChangeEnd" type="time" value="14:00" required /></label>
+              </div>
+              <p class="form-note" data-emp-change-range-note hidden>VACACIONES y LICENCIA se aplican a jornada completa durante todo el intervalo.</p>
+              <label>Nota<textarea id="empChangeNote" rows="2" placeholder="Detalle breve (opcional)"></textarea></label>
+              <button class="primary-button" type="submit">Enviar solicitud</button>
+            </form>
+          </div>
+          <div class="list-surface" style="margin-top:16px">
+            <div class="list-heading"><h3>Mis solicitudes</h3></div>
+            <div id="empChangeList" class="event-list"></div>
+          </div>
+        </section>
+
+        <section class="emp-panel" data-emp-panel="profile">
+          <div class="form-surface">
+            <h3>Mi ficha personal</h3>
+            <p class="form-note" style="margin-top:0;margin-bottom:16px">Solo el administrador puede ver tu ficha.</p>
+            <form id="empProfileForm">
+              <div class="form-grid">
+                <label>Nombre completo<input id="profFullName" type="text" placeholder="María García López" /></label>
+                <label>Teléfono<input id="profPhone" type="tel" placeholder="+34 600 000 000" /></label>
+                <label>Email<input id="profEmail" type="email" placeholder="maria@email.com" /></label>
+                <label>DNI / NIE<input id="profDni" type="text" placeholder="12345678A" /></label>
+                <label>Área
+                  <select id="profArea">
+                    <option value="Barista">Barista</option>
+                    <option value="Pasteleria">Pastelería</option>
+                  </select>
+                </label>
+                <label>N° Seg. Social<input id="profSsNumber" type="text" placeholder="28/12345678/00" /></label>
+                <label>IBAN<input id="profIban" type="text" placeholder="ES00 0000 0000 0000 0000 0000" /></label>
+                <label>Tipo de contrato
+                  <select id="profContractType">
+                    <option>Indefinido</option>
+                    <option>Temporal</option>
+                    <option>Prácticas</option>
+                    <option>Autónomo</option>
+                  </select>
+                </label>
+                <label>Fecha de inicio<input id="profStartDate" type="date" /></label>
+              </div>
+              <label>Dirección<input id="profAddress" type="text" placeholder="Calle Mayor 1, 08001 Barcelona" /></label>
+              <div class="form-grid">
+                <label>Contacto urgencia — nombre<input id="profEmergencyName" type="text" placeholder="Juan García" /></label>
+                <label>Contacto urgencia — tel<input id="profEmergencyPhone" type="tel" placeholder="+34 600 000 000" /></label>
+              </div>
+              <button class="primary-button" type="submit">Guardar ficha</button>
+              <p class="form-note" id="profSaveNote"></p>
+            </form>
+          </div>
+        </section>
+      </main>
+
+      <nav class="mobile-bottom-nav employee-mobile-nav" id="employeeMobileNav" aria-label="Navegación del Team">
+        <button class="mobile-nav-item is-active" data-employee-mobile-tab="today" type="button">
+          <span class="ui-icon" data-ui-icon="home" aria-hidden="true"></span>
+          <span>Hoy</span>
+        </button>
+        <button class="mobile-nav-item" data-employee-mobile-tab="punch" type="button">
+          <span class="ui-icon" data-ui-icon="clock" aria-hidden="true"></span>
+          <span>Fichar</span>
+        </button>
+        <button class="mobile-nav-item" data-employee-mobile-tab="schedule" type="button">
+          <span class="ui-icon" data-ui-icon="calendar" aria-hidden="true"></span>
+          <span>Turnos</span>
+        </button>
+        <button class="mobile-nav-item" data-employee-mobile-tab="changes" type="button">
+          <span class="ui-icon" data-ui-icon="changes" aria-hidden="true"></span>
+          <span>Cambios</span>
+        </button>
+        <button class="mobile-nav-item mobile-more-trigger" id="employeeMobileMoreButton" type="button" aria-expanded="false" aria-controls="employeeMobileMoreSheet">
+          <span class="ui-icon" data-ui-icon="more" aria-hidden="true"></span>
+          <span>Más</span>
+        </button>
+      </nav>
+
+      <button class="mobile-more-backdrop" id="employeeMobileMoreBackdrop" type="button" aria-label="Cerrar menú" hidden></button>
+      <section class="mobile-more-sheet" id="employeeMobileMoreSheet" role="dialog" aria-modal="true" aria-labelledby="employeeMobileMoreTitle" hidden>
+        <div class="mobile-more-handle" aria-hidden="true"></div>
+        <div class="mobile-more-header">
+          <div>
+            <strong id="employeeMobileMoreTitle">Más secciones</strong>
+            <small id="employeeMobileContext">Team · ÖSS Kaffe</small>
+          </div>
+          <button class="mobile-sheet-close" id="employeeMobileMoreClose" type="button" aria-label="Cerrar menú">
+            <span class="ui-icon" data-ui-icon="close" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="mobile-more-grid">
+          <button class="mobile-more-item" data-employee-mobile-tab="pastry" id="employeeMobilePastry" type="button" hidden>
+            <span class="ui-icon" data-ui-icon="pastry" aria-hidden="true"></span>
+            <span>Pastelería</span>
+          </button>
+          <button class="mobile-more-item" data-employee-mobile-tab="hours" type="button">
+            <span class="ui-icon" data-ui-icon="hours" aria-hidden="true"></span>
+            <span>Mis horas</span>
+          </button>
+          <button class="mobile-more-item" data-employee-mobile-tab="profile" type="button">
+            <span class="ui-icon" data-ui-icon="user" aria-hidden="true"></span>
+            <span>Perfil</span>
+          </button>
+        </div>
+        <div class="mobile-more-footer">
+          <span class="mobile-user-summary">
+            <span class="ui-icon" data-ui-icon="user" aria-hidden="true"></span>
+            <span><strong id="employeeMobileUser">Team</strong><small id="employeeMobileStore">Sucursal</small></span>
+          </span>
+          <button class="mobile-session-button" id="employeeMobileExit" type="button">
+            <span class="ui-icon" data-ui-icon="logout" aria-hidden="true"></span>
+            <span>Salir</span>
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <div class="waste-modal" id="wasteModal" hidden>
+      <div class="waste-dialog" role="dialog" aria-modal="true" aria-labelledby="wasteModalTitle">
+        <div class="waste-dialog-header">
+          <div>
+            <p class="eyebrow">Cierre de tienda</p>
+            <h3 id="wasteModalTitle">Registrar mermas</h3>
+          </div>
+          <button class="role-link" id="cancelWaste" type="button">Cancelar</button>
+        </div>
+        <p class="form-note">Indicá la cantidad desechada. Si no hubo merma, dejá las cantidades en cero.</p>
+        <div class="waste-entry-table">
+          <div class="waste-entry-head"><span>Producto</span><span>Cantidad</span></div>
+          <label><span>Medialunas</span><input class="waste-quantity" data-waste-product="Medialunas" type="number" min="0" step="1" value="0" /></label>
+          <label><span>Pan de Queso</span><input class="waste-quantity" data-waste-product="Pan de Queso" type="number" min="0" step="1" value="0" /></label>
+          <label><span>Budín Limón</span><input class="waste-quantity" data-waste-product="Budín Limón" type="number" min="0" step="1" value="0" /></label>
+          <label><span>Budín Banana</span><input class="waste-quantity" data-waste-product="Budín Banana" type="number" min="0" step="1" value="0" /></label>
+          <label><span>Budín Carrot</span><input class="waste-quantity" data-waste-product="Budín Carrot" type="number" min="0" step="1" value="0" /></label>
+          <label><span>Cookies</span><input class="waste-quantity" data-waste-product="Cookies" type="number" min="0" step="1" value="0" /></label>
+          <label class="waste-custom-row">
+            <input id="wasteCustomProduct" type="text" placeholder="Otro producto" />
+            <input id="wasteCustomQuantity" type="number" min="0" step="1" value="0" />
+          </label>
+        </div>
+        <button class="primary-button waste-confirm-button" id="confirmWaste" type="button">OK y fichar salida</button>
+      </div>
+    </div>
+
+    <div class="shift-editor-modal" id="shiftEditorModal" hidden>
+      <aside class="shift-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="shiftEditorTitle">
+        <div class="shift-editor-header">
+          <div>
+            <p class="eyebrow" id="shiftEditorEyebrow">Editar turno</p>
+            <h3 id="shiftEditorTitle">Turno</h3>
+          </div>
+          <button class="shift-editor-close" id="shiftEditorClose" type="button" aria-label="Cerrar editor">&#215;</button>
+        </div>
+        <form id="shiftEditorForm">
+          <label>
+            Persona
+            <select id="shiftEditorEmployee" required></select>
+          </label>
+          <label>
+            Fecha
+            <input id="shiftEditorDate" type="date" required />
+          </label>
+          <div class="form-grid">
+            <label>
+              Desde
+              <input id="shiftEditorStart" type="time" step="1800" required />
+            </label>
+            <label>
+              Hasta
+              <input id="shiftEditorEnd" type="time" step="1800" required />
+            </label>
+          </div>
+          <div class="shift-editor-duration">
+            <span>Duración del turno</span>
+            <strong id="shiftEditorDuration">0 h</strong>
+          </div>
+          <div class="shift-editor-quick-group">
+            <span>Mover turno</span>
+            <div class="shift-editor-quick-row">
+              <button type="button" data-shift-move="-0.5">−30 min</button>
+              <button type="button" data-shift-move="0.5">+30 min</button>
+            </div>
+          </div>
+          <div class="shift-editor-quick-group">
+            <span>Sumar / restar horas</span>
+            <div class="shift-editor-quick-row">
+              <button type="button" data-shift-duration="-0.5">−30 min</button>
+              <button type="button" data-shift-duration="0.5">+30 min</button>
+            </div>
+          </div>
+          <p class="shift-editor-status" id="shiftEditorStatus" aria-live="polite"></p>
+          <button class="primary-button shift-editor-save" type="submit">Guardar turno</button>
+          <div class="shift-editor-secondary-actions">
+            <button class="ghost-button" id="shiftEditorDuplicate" type="button">Duplicar</button>
+            <button class="ghost-button danger" id="shiftEditorDelete" type="button">Eliminar</button>
+          </div>
+        </form>
+      </aside>
+    </div>
+
+    <!-- ===== APP ADMIN ===== -->
+    <div class="app-shell" hidden>
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">
+            <svg class="oss-isotipo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 82 52" aria-hidden="true">
+              <path fill="currentColor" d="M0,7 Q0,0 7,0 L75,0 Q82,0 82,7 L82,17 Q82,22 75,22 L64,22 L56,46 Q54,52 50,52 L16,52 Q12,52 10,46 L0,7 Z"/>
+            </svg>
+          </div>
+          <div>
+            <strong>ÖSS Kaffe</strong>
+          </div>
+        </div>
+
+        <nav class="nav-list" aria-label="Secciones">
+          <button class="nav-item is-active" data-tab="home" type="button"><span class="ui-icon" data-ui-icon="home" aria-hidden="true"></span><span>Inicio</span></button>
+          <button class="nav-item" data-tab="schedule" type="button"><span class="ui-icon" data-ui-icon="calendar" aria-hidden="true"></span><span>Grilla</span></button>
+          <button class="nav-item" data-tab="pastry" type="button"><span class="ui-icon" data-ui-icon="pastry" aria-hidden="true"></span><span>Pastelería</span></button>
+          <button class="nav-item" data-tab="fichas" type="button"><span class="ui-icon" data-ui-icon="id-card" aria-hidden="true"></span><span>RRHH</span></button>
+          <button class="nav-item" data-tab="traffic" type="button"><span class="ui-icon" data-ui-icon="activity" aria-hidden="true"></span><span>Carga por hora</span></button>
+          <button class="nav-item" data-tab="finanzas" type="button"><span class="ui-icon" data-ui-icon="finance" aria-hidden="true"></span><span>Finanzas</span></button>
+          <button class="nav-item" data-tab="reports" type="button"><span class="ui-icon" data-ui-icon="reports" aria-hidden="true"></span><span>Reportes</span></button>
+          <button class="nav-item" data-tab="settings" type="button"><span class="ui-icon" data-ui-icon="settings" aria-hidden="true"></span><span>Ajustes</span></button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <span class="status-dot"></span>
+          <span class="sidebar-save-label">Datos guardados</span>
+          <div class="sidebar-session-actions">
+            <button class="admin-store-switch" id="adminStoreSwitch" type="button" title="Cambiar de tienda" hidden>BCN</button>
+            <button class="admin-exit-btn" id="adminExit" type="button">Salir</button>
+          </div>
+        </div>
+      </aside>
+
+      <main class="workspace">
+        <section class="panel tab-panel admin-home-panel is-visible" id="homePanel" data-panel="home">
+          <div class="admin-home-hero">
+            <div class="admin-home-copy">
+              <p class="eyebrow">Panel operativo</p>
+              <h1 id="adminHomeTitle">Inicio</h1>
+              <p id="adminHomeSubtitle">Resumen del día y estado de la tienda.</p>
+            </div>
+            <div class="admin-home-hero-actions">
+              <div class="admin-home-scope" role="group" aria-label="Alcance del resumen">
+                <button type="button" data-home-scope="store">Tienda actual</button>
+                <button class="is-active" type="button" data-home-scope="both">Ambas tiendas</button>
+              </div>
+              <div class="admin-home-date">
+                <span id="adminHomeDateCaption">Hoy</span>
+                <button class="admin-home-date-trigger" id="adminHomeDateTrigger" type="button" aria-expanded="false" aria-controls="adminHomeDateControls" aria-label="Elegir otro día para el Inicio">
+                  <strong id="adminHomeDate">--</strong><span aria-hidden="true">▾</span>
+                </button>
+                <div class="admin-home-date-controls" id="adminHomeDateControls" hidden>
+                  <input id="adminHomeDateInput" type="date" aria-label="Fecha del Inicio" />
+                </div>
+                <button class="admin-home-today-button" id="adminHomeToday" type="button" hidden>Volver a hoy</button>
+                <small id="adminHomeSync">Datos disponibles en la aplicación</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="admin-home-kpis" id="adminHomeKpis" aria-label="Indicadores principales"></div>
+
+          <section class="admin-home-section admin-home-wide-section" aria-labelledby="adminHomeComparisonTitle">
+            <div class="section-heading-compact">
+              <div>
+                <p class="eyebrow">Comparación operativa</p>
+                <h2 id="adminHomeComparisonTitle">Tiendas</h2>
+              </div>
+            </div>
+            <div class="executive-store-grid" id="adminHomeComparison"></div>
+          </section>
+
+          <section class="admin-home-section admin-home-wide-section" aria-labelledby="adminHomeConfidenceTitle">
+            <div class="section-heading-compact">
+              <div>
+                <p class="eyebrow">Fiabilidad</p>
+                <h2 id="adminHomeConfidenceTitle">Estado de los datos</h2>
+              </div>
+            </div>
+            <div class="data-confidence-grid" id="adminHomeConfidence"></div>
+          </section>
+
+          <div class="admin-home-content-grid">
+            <section class="admin-home-section" aria-labelledby="adminHomeAccessTitle">
+              <div class="section-heading-compact">
+                <div>
+                  <p class="eyebrow">Accesos principales</p>
+                  <h2 id="adminHomeAccessTitle">Ir directamente</h2>
+                </div>
+              </div>
+              <div class="admin-home-actions">
+                <button class="admin-home-action" data-home-tab="finanzas" type="button">
+                  <span class="ui-icon" data-ui-icon="finance" aria-hidden="true"></span>
+                  <span><strong>Finanzas</strong><small>Ventas, gastos y resultado</small></span>
+                </button>
+                <button class="admin-home-action" data-home-tab="reports" type="button">
+                  <span class="ui-icon" data-ui-icon="reports" aria-hidden="true"></span>
+                  <span><strong>Reportes</strong><small>Auditoría, análisis e IA</small></span>
+                </button>
+                <button class="admin-home-action" data-home-tab="schedule" type="button">
+                  <span class="ui-icon" data-ui-icon="calendar" aria-hidden="true"></span>
+                  <span><strong>Grilla</strong><small>Turnos y cobertura del mes</small></span>
+                </button>
+              </div>
+            </section>
+
+            <section class="admin-home-section" aria-labelledby="adminHomeStatusTitle">
+              <div class="section-heading-compact">
+                <div>
+                  <p class="eyebrow">Lectura rápida</p>
+                  <h2 id="adminHomeStatusTitle">Estado operativo</h2>
+                </div>
+              </div>
+              <div class="admin-home-status" id="adminHomeStatus"></div>
+            </section>
+          </div>
+        </section>
+
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">Planificacion mensual</p>
+            <h1 id="monthTitle">Grilla mensual</h1>
+          </div>
+
+          <div class="month-controls" aria-label="Control de mes">
+            <button class="icon-button" id="prevMonth" type="button" title="Mes anterior" aria-label="Mes anterior">&#8249;</button>
+            <input id="monthPicker" type="month" />
+            <button class="icon-button" id="nextMonth" type="button" title="Mes siguiente" aria-label="Mes siguiente">&#8250;</button>
+          </div>
+
+          <div class="topbar-actions">
+            <button class="ghost-button" id="exportCsv" type="button">Exportar CSV</button>
+            <label class="pdf-week-picker">
+              <span>Semana</span>
+              <select id="pdfWeekPicker" aria-label="Semana para exportar"></select>
+            </label>
+            <button class="ghost-button" id="printWeekPdf" type="button">PDF semana</button>
+            <button class="primary-button" id="printPdf" type="button">PDF mes</button>
+          </div>
+        </header>
+
+        <section class="metrics-grid" aria-label="Resumen">
+          <article class="metric-card">
+            <span>Horas planificadas</span>
+            <strong id="plannedHours">0 h</strong>
+          </article>
+          <article class="metric-card">
+            <span title="Horas de apertura sin al menos un empleado asignado">H. Libres</span>
+            <strong id="pendingCount">0 h</strong>
+          </article>
+          <article class="metric-card">
+            <span>Horas criticas</span>
+            <strong id="suggestionCount">0</strong>
+          </article>
+        </section>
+
+        <section class="panel tab-panel" id="schedulePanel" data-panel="schedule">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Turnos base + cambios aprobados</p>
+              <h2>Grilla principal</h2>
+            </div>
+            <div class="schedule-heading-actions">
+              <div class="legend" id="employeeLegend"></div>
+              <button class="primary-button schedule-add-shift" id="addScheduleShift" type="button">
+                <span class="schedule-add-symbol" aria-hidden="true">+</span>
+                <span>Agregar turno</span>
+              </button>
+            </div>
+          </div>
+          <div class="mobile-schedule-toolbar" id="mobileScheduleToolbar" aria-label="Vista de la grilla">
+            <button class="icon-button" id="mobileSchedulePrevWeek" type="button" aria-label="Semana anterior">&#8249;</button>
+            <div class="mobile-schedule-period">
+              <span>Semana visible</span>
+              <strong id="mobileScheduleWeekLabel">--</strong>
+            </div>
+            <button class="icon-button" id="mobileScheduleNextWeek" type="button" aria-label="Semana siguiente">&#8250;</button>
+            <button class="ghost-button mobile-schedule-mode" id="mobileScheduleMode" type="button">Ver mes</button>
+          </div>
+          <div class="mobile-schedule-list" id="mobileScheduleList" aria-live="polite"></div>
+          <div class="schedule-table" id="scheduleTable" aria-live="polite"></div>
+          <section class="store-hours-editor" id="storeHoursEditor">
+            <div class="store-hours-heading">
+              <div>
+                <p class="eyebrow">Horario estacional</p>
+                <h3>Horarios de atención de la tienda</h3>
+                <p class="form-note">Definí un horario general desde una fecha. Las excepciones guardadas por día tienen prioridad; para cambios puntuales, elegí un mes y presioná GUARDAR en cada día modificado.</p>
+              </div>
+              <div class="store-hours-month-control">
+                <button class="icon-button" id="storeHoursPrevMonth" type="button" aria-label="Mes anterior de horarios">&#8249;</button>
+                <input id="storeHoursMonth" type="month" aria-label="Mes de horarios de tienda" />
+                <button class="icon-button" id="storeHoursNextMonth" type="button" aria-label="Mes siguiente de horarios">&#8250;</button>
+              </div>
+            </div>
+            <section class="store-hours-general" aria-labelledby="storeHoursGeneralTitle">
+              <div class="store-hours-general-heading">
+                <div>
+                  <h4 id="storeHoursGeneralTitle">Horario general desde una fecha</h4>
+                  <p class="form-note">Se aplica en adelante, sin modificar meses anteriores ni turnos de empleados.</p>
+                </div>
+                <div id="storeHoursGeneralHistory" class="store-hours-general-history" aria-label="Horarios generales guardados"></div>
+              </div>
+              <form id="storeHoursGeneralForm" class="store-hours-general-form">
+                <label class="store-hours-general-date">Vigente desde
+                  <input id="storeHoursGeneralFrom" type="date" required />
+                </label>
+                <div class="store-hours-general-periods">
+                  <div class="store-hours-general-period" data-general-period="weekdays">
+                    <strong>Lunes a viernes</strong>
+                    <label>Apertura <input type="time" data-general-open required /></label>
+                    <label>Cierre <input type="time" data-general-close required /></label>
+                  </div>
+                  <div class="store-hours-general-period" data-general-period="saturday">
+                    <strong>Sábado</strong>
+                    <label>Apertura <input type="time" data-general-open required /></label>
+                    <label>Cierre <input type="time" data-general-close required /></label>
+                  </div>
+                  <div class="store-hours-general-period" data-general-period="sunday">
+                    <strong>Domingo</strong>
+                    <label>Apertura <input type="time" data-general-open required /></label>
+                    <label>Cierre <input type="time" data-general-close required /></label>
+                  </div>
+                </div>
+                <div class="store-hours-general-actions">
+                  <button class="primary-button" type="submit">Guardar horario general</button>
+                  <small id="storeHoursGeneralFeedback" class="store-hours-feedback" aria-live="polite"></small>
+                </div>
+              </form>
+            </section>
+            <div id="storeHoursDays"></div>
+          </section>
+        </section>
+
+        <section class="panel tab-panel" id="pastryPanel" data-panel="pastry">
+          <div id="pastryContent"></div>
+        </section>
+
+        <section class="panel tab-panel" id="punchPanel" data-panel="punch">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Entrada y salida</p>
+              <h2>Fichaje con ubicacion</h2>
+            </div>
+            <button class="ghost-button" id="emailLateReport" type="button">Reporte de llegadas</button>
+          </div>
+
+          <div class="two-column">
+            <form class="form-surface" id="punchForm">
+              <label>
+                Team
+                <select id="punchEmployee"></select>
+              </label>
+              <label>
+                Tipo
+                <select id="punchType">
+                  <option value="in">Entrada</option>
+                  <option value="out">Salida</option>
+                </select>
+              </label>
+              <div class="button-row">
+                <button class="primary-button" type="submit">Fichar ahora</button>
+                <button class="ghost-button" id="mockOnTime" type="button">Simular horario</button>
+              </div>
+              <p class="form-note" id="geoStatus">La ubicacion se valida contra el radio configurado.</p>
+            </form>
+
+            <div class="list-surface">
+              <div class="list-heading">
+                <h3>Ultimos fichajes</h3>
+              </div>
+              <div id="punchList" class="event-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel tab-panel" id="changesPanel" data-panel="changes">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Aprobacion administrativa</p>
+              <h2>Cambios, ausencias y cobertura</h2>
+            </div>
+            <span class="admin-pill">Editor: Administrador</span>
+          </div>
+
+          <div class="two-column">
+            <form class="form-surface" id="changeForm">
+              <div class="form-grid">
+                <label>
+                  Fecha desde
+                  <input id="changeDate" type="date" required />
+                </label>
+                <label data-change-end-date hidden>
+                  Fecha hasta
+                  <input id="changeDateEnd" type="date" />
+                </label>
+                <label>
+                  Team
+                  <select id="changeEmployee"></select>
+                </label>
+                <label>
+                  Motivo
+                  <select id="changeReason">
+                    <option>Franco</option>
+                    <option>Enfermedad</option>
+                    <option>Cambio de turno</option>
+                    <option>Vacaciones</option>
+                    <option>Licencia</option>
+                    <option>Reemplazo</option>
+                    <option>Extra</option>
+                    <option>Otro</option>
+                  </select>
+                </label>
+                <label data-change-action-field>
+                  Accion
+                  <select id="changeAction">
+                    <option value="absence">Quitar turno</option>
+                    <option value="replace">Reemplazar</option>
+                    <option value="extra">Agregar extra</option>
+                  </select>
+                </label>
+                <label data-change-time-field>
+                  Desde
+                  <input id="changeStart" type="time" value="08:00" required />
+                </label>
+                <label data-change-time-field>
+                  Hasta
+                  <input id="changeEnd" type="time" value="14:00" required />
+                </label>
+                <label data-change-replacement-field>
+                  Reemplaza
+                  <select id="replacementEmployee"></select>
+                </label>
+              </div>
+              <p class="form-note" data-change-range-note hidden>VACACIONES y LICENCIA se aplican a jornada completa durante todo el intervalo.</p>
+              <label>
+                Nota
+                <textarea id="changeNote" rows="3" placeholder="Detalle breve"></textarea>
+              </label>
+              <button class="primary-button" type="submit">Guardar cambio</button>
+            </form>
+
+            <div class="list-surface">
+              <div class="list-heading">
+                <h3>Solicitudes</h3>
+                <span id="approvalSummary">0 pendientes</span>
+              </div>
+              <div id="changeList" class="event-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel tab-panel" id="fichasPanel" data-panel="fichas">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Recursos humanos</p>
+              <h2>RRHH · Team</h2>
+            </div>
+          </div>
+          <nav class="fin-subnav" aria-label="Secciones de fichas">
+            <button class="fichas-tab is-active" data-fichas-tab="fichas" type="button">Fichas</button>
+            <button class="fichas-tab" data-fichas-tab="contratos" type="button">Horas &amp; Contratos</button>
+            <button class="fichas-tab" data-fichas-tab="personal" type="button">Personal</button>
+            <button class="fichas-tab" data-fichas-tab="punch" type="button">Fichaje</button>
+            <button class="fichas-tab" data-fichas-tab="changes" type="button">Cambios</button>
+          </nav>
+          <div class="fichas-sub-panel is-visible" data-fichas-panel="fichas">
+            <div class="fichas-grid" id="fichasGrid"></div>
+          </div>
+          <div class="fichas-sub-panel" data-fichas-panel="contratos">
+            <div style="padding:20px" id="contratosPanel"></div>
+          </div>
+          <div class="fichas-sub-panel" data-fichas-panel="personal">
+            <div class="team-admin-layout">
+              <form class="form-surface" id="teamMemberForm">
+                <h3>Agregar personal</h3>
+                <p class="form-note">El empleado completará su ficha y contraseña en el primer acceso.</p>
+                <label class="payroll-toggle team-test-toggle">
+                  <span>
+                    <strong>Empleado de prueba</strong>
+                    <small>Para armar grillas futuras. Se puede borrar definitivamente desde Fichas.</small>
+                  </span>
+                  <input id="teamMemberIsTest" type="checkbox" />
+                  <span class="payroll-toggle-ui" data-on="Sí" data-off="No"></span>
+                </label>
+                <p class="form-note" id="teamMemberTestNote" hidden>Solo necesita nombre, sucursal y fecha de alta. Después podés armar sus días y horarios desde la ficha.</p>
+                <label>Nombre visible<input id="teamMemberName" type="text" placeholder="Nombre" required /></label>
+                <div class="form-grid">
+                  <label data-standard-team-field>Rol<input id="teamMemberRole" type="text" placeholder="Barista" required /></label>
+                  <label data-standard-team-field>Área
+                    <select id="teamMemberArea">
+                      <option value="Barista">Barista</option>
+                      <option value="Pasteleria">Pastelería</option>
+                    </select>
+                  </label>
+                  <label>Sucursal
+                    <select id="teamMemberLocation">
+                      <option value="barcelona">Barcelona</option>
+                      <option value="madrid">Madrid</option>
+                    </select>
+                  </label>
+                  <label>Alta desde
+                    <input id="teamMemberActiveFrom" type="date" required />
+                  </label>
+                  <label data-standard-team-field>Color<input id="teamMemberColor" type="color" value="#416877" /></label>
+                </div>
+                <button class="primary-button" type="submit">Agregar al Team</button>
+                <p class="team-save-status" id="teamMemberSaveStatus" role="status">Los cambios de personal se guardarán en Netlify.</p>
+              </form>
+              <div class="list-surface">
+                <div class="list-heading"><h3>Personal del Team</h3></div>
+                <div id="teamMemberList" class="event-list"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel tab-panel" id="trafficPanel" data-panel="traffic">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Bistrosoft + grilla</p>
+              <h2>Carga por hora y refuerzos</h2>
+            </div>
+            <div class="fin-month-nav traffic-month-nav">
+              <button class="icon-button" id="trafficPrevMonth" type="button">&#8249;</button>
+              <strong id="trafficMonthDisplay">Mes</strong>
+              <button class="icon-button" id="trafficNextMonth" type="button">&#8250;</button>
+              <button class="ghost-button" id="loadTrafficSample" type="button">Sincronizar ventas</button>
+            </div>
+          </div>
+
+          <div class="two-column">
+            <form class="form-surface" id="trafficForm">
+              <h3>Parametros de sobrecarga</h3>
+              <p class="form-note">Usa las ventas tomadas automaticamente desde Bistrosoft. Las ventas manuales sin hora se suman a Finanzas, pero no entran en este analisis horario.</p>
+              <div class="form-grid">
+                <label>
+                  Tickets por persona / hora
+                  <input id="visitorThreshold" type="number" min="4" max="80" step="1" value="18" />
+                </label>
+                <label>
+                  Minimo de tickets para alertar
+                  <input id="minimumVisitors" type="number" min="1" max="120" step="1" value="10" />
+                </label>
+              </div>
+              <button class="primary-button" type="submit">Actualizar analisis</button>
+            </form>
+
+            <div class="list-surface">
+              <div class="list-heading">
+                <h3>Horas criticas</h3>
+                <span id="trafficSummary">Sin datos</span>
+              </div>
+              <div id="suggestionList" class="event-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel tab-panel" id="financiasPanel" data-panel="finanzas">
+          <div class="panel-heading fin-heading">
+            <div>
+              <p class="eyebrow">Ventas · Gastos · P&amp;L</p>
+              <h2>Finanzas</h2>
+            </div>
+            <div class="fin-today-projection" id="finTodayProjection" hidden></div>
+            <div class="fin-month-nav" id="finMonthNav">
+              <button id="finPrevMonth" class="icon-button" type="button" title="Mes anterior">&#8249;</button>
+              <span id="finMonthDisplay"></span>
+              <button id="finNextMonth" class="icon-button" type="button" title="Mes siguiente">&#8250;</button>
+            </div>
+            <nav class="fin-subnav" aria-label="Secciones de finanzas">
+              <button class="fin-tab is-active" id="finTodayTab" data-fin-tab="hoy" type="button">
+                <span id="finTodayTabLabel">Hoy</span>
+              </button>
+              <input class="fin-today-date-input" id="finTodayDate" type="date" aria-label="Elegir fecha para Finanzas Hoy" />
+              <button class="fin-tab" data-fin-tab="resumen" type="button">Resumen</button>
+              <button class="fin-tab" data-fin-tab="import" type="button">Importar ventas</button>
+              <button class="fin-tab" data-fin-tab="expenses" type="button">Gastos</button>
+              <button class="fin-tab" data-fin-tab="waste" type="button">Mermas</button>
+              <button class="fin-tab" data-fin-tab="diferidos" type="button">Pagos Diferidos</button>
+              <button class="fin-tab" data-fin-tab="monthly" type="button">Mensual</button>
+              <button class="fin-tab" data-fin-tab="pnl" type="button">P&amp;L anual</button>
+              <button class="fin-tab" data-fin-tab="presupuesto" type="button">Presupuesto</button>
+            </nav>
+            <div class="fin-sync-bar" id="finBistroSync" aria-live="polite">
+              <span class="fin-sync-dot" id="finSyncDot" aria-hidden="true"></span>
+              <div class="fin-sync-copy">
+                <strong id="finSyncTitle">Comprobando Bistrosoft...</strong>
+                <span id="finSyncDetail">La sincronizacion automatica se inicia al abrir la aplicacion.</span>
+              </div>
+              <div class="fin-sync-actions">
+                <button class="ghost-button" id="finSyncDay" type="button">CARGAR PRODUCTOS DEL DÍA</button>
+                <button class="ghost-button" id="finSyncHistory" type="button">Completar productos</button>
+                <button class="ghost-button" id="finSyncNow" type="button">Sincronizar ahora</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- RESUMEN KPIs -->
+          <div class="fin-panel" data-fin-panel="resumen">
+            <div id="finResumenContent" style="padding:20px"></div>
+          </div>
+
+          <!-- HOY -->
+          <div class="fin-panel is-visible" data-fin-panel="hoy">
+            <div id="finKpiGrid" class="fin-kpi-grid"></div>
+            <div class="fin-insights">
+              <div class="list-surface">
+                <div class="list-heading"><h3 id="finTopProductsTitle">Top productos hoy</h3></div>
+                <div id="finTopProducts"></div>
+              </div>
+              <div class="list-surface">
+                <div class="list-heading"><h3 id="finCrossSellingTitle">Cross-selling hoy</h3></div>
+                <div id="finCrossSelling"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- IMPORTAR -->
+          <div class="fin-panel" data-fin-panel="import">
+            <div class="two-column fin-import-layout" style="padding:20px">
+              <form class="form-surface fin-import-file-form" id="finImportForm">
+                <h3>Importar ventas manualmente</h3>
+
+                <!-- Zona de selección de archivo -->
+                <label class="file-drop-zone" for="finFileInput">
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 15v4a2 2 0 002 2h14a2 2 0 002-2v-4M12 3v12m-4-4 4 4 4-4"/></svg>
+                  <span class="file-drop-label">Seleccionar archivo</span>
+                  <span class="file-drop-hint">Excel (.xlsx) o CSV · Desde Descargas o donde lo hayas guardado</span>
+                  <input type="file" id="finFileInput" accept=".xlsx,.xls,.csv" style="display:none" />
+                </label>
+
+                <!-- Nombre del archivo seleccionado -->
+                <div id="finFileInfo" class="fin-file-info" style="display:none">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  <span id="finFileName">—</span>
+                  <button type="button" id="finFileClear" class="fin-file-clear">✕</button>
+                </div>
+
+                <p class="form-note" style="margin-top:8px">Respaldo manual: Bistrosoft → Informes → Ventas o Artículos → Exportar. Al importar reemplaza solo los registros de archivo de esos días; conserva ventas sueltas y cursos.</p>
+                <div class="button-row" style="margin-top:14px">
+                  <button class="primary-button" type="submit">Importar</button>
+                  <button class="ghost-button" id="finClearSales" type="button">Borrar ventas de archivo</button>
+                </div>
+              </form>
+              <form class="form-surface" id="finManualSaleForm">
+                <h3>Cargar venta suelta</h3>
+                <p class="form-note">Las ventas sueltas se guardan separadas de Bistrosoft. Un curso suma a ventas y resultado, pero no a los tickets ni al ticket promedio.</p>
+                <div class="form-grid">
+                  <label>Fecha
+                    <input id="finManualSaleDate" type="date" required />
+                  </label>
+                  <label id="finManualSaleCountField">Cantidad de tickets
+                    <input id="finManualSaleCount" type="number" min="1" step="1" required />
+                  </label>
+                  <label>Total vendido
+                    <input id="finManualSaleTotal" type="number" min="0" step="0.01" required />
+                  </label>
+                </div>
+                <label class="fin-course-checkbox"><input id="finManualSaleCourse" type="checkbox" /> CURSO <small>Ingreso sin tickets; no altera el ticket promedio.</small></label>
+                <div class="button-row" style="margin-top:14px">
+                  <button class="primary-button" id="finManualSaleSubmit" type="submit">Agregar venta</button>
+                  <button class="ghost-button" id="finManualSaleCancel" type="button" hidden>Cancelar edición</button>
+                </div>
+                <small class="fin-manual-save-status" id="finManualSaleSaveStatus" aria-live="polite"></small>
+              </form>
+              <div class="list-surface">
+                <div class="list-heading"><h3>Días importados</h3><span id="finSalesSummary">0 tickets</span></div>
+                <div class="fin-sale-filters" id="finSaleSourceFilters" aria-label="Filtrar ventas por origen">
+                  <button class="mini-button is-active" type="button" data-sale-source-filter="all">Todas</button>
+                  <button class="mini-button" type="button" data-sale-source-filter="bistrosoft">Bistrosoft</button>
+                  <button class="mini-button" type="button" data-sale-source-filter="manual">Ventas sueltas</button>
+                  <button class="mini-button" type="button" data-sale-source-filter="course">Cursos</button>
+                </div>
+                <div id="finSalesList" class="event-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- GASTOS -->
+          <div class="fin-panel" data-fin-panel="expenses">
+            <div class="two-column fin-expense-layout" style="padding:20px">
+              <div class="fin-expense-entry-column">
+                <form class="form-surface" id="finExpenseForm">
+                  <h3 id="finExpFormTitle">Registrar gasto</h3>
+                  <p class="form-note fin-bistro-edit-note" id="finExpEditNote" hidden>
+                    Este movimiento sigue vinculado a Bistrosoft. Solo se guarda la categoría elegida en esta app; no se duplica ni se modifica el original.
+                  </p>
+                  <input type="hidden" id="finExpEditId" value="" />
+                  <div class="form-grid">
+                    <label>Fecha<input id="finExpDate" type="date" required />
+                      <small class="fin-expense-date-hint" id="finExpenseDateHint" aria-live="polite"></small>
+                    </label>
+                    <label>Importe (€)<input id="finExpAmount" type="number" step="0.01" min="0.01" placeholder="0,00" required /></label>
+                    <label>Categoría
+                      <select id="finExpCategory">
+                        <option value="materia_prima">Materia prima</option>
+                        <option value="productos_terceros">Productos de Terceros</option>
+                        <option value="nominas">Nóminas</option>
+                        <option value="mano_obra">Mano de Obra</option>
+                        <option value="seguridad_social">Seg. Social / TGSS</option>
+                        <option value="alquiler">Alquiler</option>
+                        <option value="suministros">Suministros</option>
+                        <option value="mantenimiento">Mantenimiento</option>
+                        <option value="comisiones_tpv">Comisiones</option>
+                        <option value="impuestos">Impuestos</option>
+                        <option value="gestoria">Gestoría / Admin</option>
+                        <option value="inversiones">Inversiones</option>
+                        <option value="marketing">Marketing</option>
+                        <option value="otros">Otros</option>
+                      </select>
+                    </label>
+                    <label>Proveedor<input id="finExpSupplier" type="text" placeholder="Nombre" /></label>
+                  </div>
+                  <label>Descripción<input id="finExpDesc" type="text" placeholder="Detalle breve (opcional)" /></label>
+                  <!-- Pago diferido TC -->
+                  <label class="fin-defer-toggle">
+                    <input type="checkbox" id="finExpDiferido" />
+                    <span>Pago diferido (Tarjeta de crédito)</span>
+                  </label>
+                  <div id="finExpDueDateRow" class="fin-duedaterow" style="display:none">
+                    <label>Fecha de vencimiento TC<input id="finExpDueDate" type="date" /></label>
+                    <p class="form-note">El gasto se reflejará en el P&L del mes de vencimiento.</p>
+                  </div>
+                  <div class="button-row" style="margin-top:14px">
+                    <button class="primary-button" type="submit" id="finExpSubmitBtn">Guardar gasto</button>
+                    <button class="ghost-button" type="button" id="finExpCancelEdit" style="display:none">Cancelar</button>
+                  </div>
+                  <small class="fin-expense-save-status" id="finExpenseSaveStatus" aria-live="polite"></small>
+                </form>
+                <aside class="list-surface fin-expense-category-summary" aria-labelledby="finExpCategoryTitle">
+                  <div class="list-heading">
+                    <h3 id="finExpCategoryTitle">Total por categoría</h3>
+                    <div class="fin-expense-category-heading-actions">
+                      <span id="finExpCategoryMonth"></span>
+                      <button class="mini-button" id="finExpenseShowAll" type="button" aria-pressed="true">Todas</button>
+                    </div>
+                  </div>
+                  <div class="fin-expense-category-grid" id="finExpenseCategorySummary" aria-label="Filtrar gastos por categoría"></div>
+                </aside>
+              </div>
+              <div class="list-surface fin-expense-list-surface">
+                <div class="list-heading fin-expense-list-heading">
+                  <h3 id="finExpListTitle">Gastos del mes</h3>
+                  <div class="fin-expense-list-tools">
+                    <span id="finExpSummary"></span>
+                    <button class="ghost-button compact-button" id="finExpensePdf" type="button">PDF mensual</button>
+                  </div>
+                </div>
+                <small class="fin-expense-filter-status" id="finExpenseFilterStatus" aria-live="polite"></small>
+                <div id="finExpenseList" class="event-list fin-expense-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- MERMAS -->
+          <div class="fin-panel" data-fin-panel="waste">
+            <div style="padding:20px">
+              <div class="fin-table-header">
+                <strong id="finWasteMonthLabel">Mermas</strong>
+                <span class="form-note">Registro enviado al fichar la salida</span>
+              </div>
+              <div id="finWasteTable" style="overflow-x:auto"></div>
+            </div>
+          </div>
+
+          <!-- DIFERIDOS TC -->
+          <div class="fin-panel" data-fin-panel="diferidos">
+            <div style="padding:20px">
+              <div class="fin-table-header">
+                <strong>Pagos Diferidos</strong>
+                <span id="finDiferidosSummary" class="form-note"></span>
+              </div>
+              <div id="finDiferidosList"></div>
+            </div>
+          </div>
+
+          <!-- MENSUAL -->
+          <div class="fin-panel" data-fin-panel="monthly">
+            <div style="padding:20px">
+              <div class="fin-table-header">
+                <strong id="finMonthLabel"></strong>
+                <button class="ghost-button" id="finExportMonthly" type="button">Exportar CSV</button>
+              </div>
+              <div id="finMonthlyTable" style="overflow-x:auto"></div>
+              <div id="finMonthlyCatBreakdown" style="margin-top:28px"></div>
+            </div>
+          </div>
+
+          <!-- PRESUPUESTO -->
+          <div class="fin-panel" data-fin-panel="presupuesto">
+            <div id="finPresupuestoContent" style="padding:20px"></div>
+          </div>
+
+          <!-- P&L -->
+          <div class="fin-panel" data-fin-panel="pnl">
+            <div style="padding:20px">
+              <div class="fin-table-header">
+                <div class="fin-year-nav">
+                  <button class="icon-button" id="finPnlPrev" type="button">&#8249;</button>
+                  <strong id="finPnlYear"></strong>
+                  <button class="icon-button" id="finPnlNext" type="button">&#8250;</button>
+                </div>
+                <button class="ghost-button" id="finExportPnl" type="button">Exportar CSV</button>
+              </div>
+              <div id="finPnlTable" style="overflow-x:auto"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel tab-panel" id="reportsPanel" data-panel="reports">
+          <div class="panel-heading reports-heading">
+            <div>
+              <p class="eyebrow">Gestión · auditoría · análisis · consultas</p>
+              <h2>Reportes</h2>
+            </div>
+            <div class="fin-month-nav" id="reportsMonthNav">
+              <button id="reportsPrevMonth" class="icon-button" type="button" title="Mes anterior">&#8249;</button>
+              <span id="reportsMonthDisplay"></span>
+              <button id="reportsNextMonth" class="icon-button" type="button" title="Mes siguiente">&#8250;</button>
+            </div>
+            <nav class="fin-subnav" aria-label="Secciones de reportes">
+              <button class="fin-tab is-active" data-fin-tab="executive" type="button">Ejecutivo</button>
+              <button class="fin-tab" data-fin-tab="audit" type="button">Auditoría</button>
+              <button class="fin-tab" data-fin-tab="analysis" type="button">Análisis</button>
+              <button class="fin-tab" data-fin-tab="ai" type="button">IA</button>
+            </nav>
+          </div>
+
+          <div class="fin-panel is-visible" data-fin-panel="executive">
+            <div id="finExecutiveContent" style="padding:20px"></div>
+          </div>
+
+          <div class="fin-panel" data-fin-panel="audit">
+            <div id="finAuditContent" style="padding:20px"></div>
+          </div>
+
+          <div class="fin-panel" data-fin-panel="analysis">
+            <div id="finAnalysisContent" style="padding:20px"></div>
+          </div>
+
+          <div class="fin-panel" data-fin-panel="ai">
+            <div id="finAiContent" style="padding:20px"></div>
+          </div>
+        </section>
+
+        <section class="panel tab-panel" id="settingsPanel" data-panel="settings">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Operacion</p>
+              <h2>Ajustes del local</h2>
+            </div>
+            <button class="primary-button" id="saveSettings" type="button">Guardar</button>
+          </div>
+
+          <div class="settings-grid">
+            <div class="form-surface">
+              <h3>Local y reportes</h3>
+              <label>
+                Email del administrador
+                <input id="adminEmail" type="email" placeholder="administracion@osskaffe.com" />
+              </label>
+              <div class="form-grid">
+                <label>
+                  Latitud
+                  <input id="storeLat" type="number" step="0.000001" placeholder="41.3874" />
+                </label>
+                <label>
+                  Longitud
+                  <input id="storeLng" type="number" step="0.000001" placeholder="2.1686" />
+                </label>
+                <label>
+                  Radio metros
+                  <input id="geoRadius" type="number" min="20" max="1000" step="10" value="120" />
+                </label>
+                <label>
+                  Tolerancia minutos
+                  <input id="lateTolerance" type="number" min="0" max="60" step="1" value="5" />
+                </label>
+              </div>
+            </div>
+
+            <div class="form-surface">
+              <h3>Feriados y excepciones</h3>
+              <div class="form-grid">
+                <label>
+                  Nombre
+                  <input id="holidayName" type="text" placeholder="Sant Joan" />
+                </label>
+                <label>
+                  Fecha
+                  <input id="holidayDate" type="date" />
+                </label>
+                <label>
+                  Apertura
+                  <input id="holidayOpen" type="time" value="10:00" />
+                </label>
+                <label>
+                  Cierre
+                  <input id="holidayClose" type="time" value="19:00" />
+                </label>
+              </div>
+              <button class="ghost-button" id="addHoliday" type="button">Agregar feriado</button>
+              <div id="holidayList" class="event-list compact-list"></div>
+            </div>
+
+            <div class="form-surface">
+              <h3>Acceso visita</h3>
+              <p class="form-note">Acceso de supervisión activo para Grilla y Finanzas, siempre en modo lectura.</p>
+              <p class="visit-access-fixed">Clave activa: <strong>ossbcn</strong></p>
+            </div>
+
+            <div class="form-surface">
+              <h3>Respaldos entre Netlify</h3>
+              <p class="form-note" style="margin-top:0">
+                Usalo para copiar los datos del sitio que esta correcto hacia otro sitio Netlify.
+                La importacion reemplaza el estado del sitio donde la ejecutes.
+              </p>
+              <div class="backup-actions">
+                <button class="ghost-button" id="backupExport" type="button">Exportar respaldo</button>
+                <button class="primary-button" id="backupImportButton" type="button">Importar respaldo</button>
+                <input id="backupImportFile" type="file" accept="application/json" hidden />
+              </div>
+              <p class="form-note" id="backupStatus">Incluye finanzas, grilla, fichas, personal, mermas y ajustes. No incluye contrasenas de empleados.</p>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <nav class="mobile-bottom-nav admin-mobile-nav" id="adminMobileNav" aria-label="Navegación principal">
+        <button class="mobile-nav-item is-active" data-admin-mobile-tab="home" type="button">
+          <span class="ui-icon" data-ui-icon="home" aria-hidden="true"></span>
+          <span>Inicio</span>
+        </button>
+        <button class="mobile-nav-item" data-admin-mobile-tab="finanzas" type="button">
+          <span class="ui-icon" data-ui-icon="finance" aria-hidden="true"></span>
+          <span>Finanzas</span>
+        </button>
+        <button class="mobile-nav-item" data-admin-mobile-tab="reports" type="button">
+          <span class="ui-icon" data-ui-icon="reports" aria-hidden="true"></span>
+          <span>Reportes</span>
+        </button>
+        <button class="mobile-nav-item" data-admin-mobile-tab="schedule" type="button">
+          <span class="ui-icon" data-ui-icon="calendar" aria-hidden="true"></span>
+          <span>Grilla</span>
+        </button>
+        <button class="mobile-nav-item mobile-more-trigger" id="adminMobileMoreButton" type="button" aria-expanded="false" aria-controls="adminMobileMoreSheet">
+          <span class="ui-icon" data-ui-icon="more" aria-hidden="true"></span>
+          <span>Más</span>
+        </button>
+      </nav>
+
+      <button class="mobile-more-backdrop" id="adminMobileMoreBackdrop" type="button" aria-label="Cerrar menú" hidden></button>
+      <section class="mobile-more-sheet" id="adminMobileMoreSheet" role="dialog" aria-modal="true" aria-labelledby="adminMobileMoreTitle" hidden>
+        <div class="mobile-more-handle" aria-hidden="true"></div>
+        <div class="mobile-more-header">
+          <div>
+            <strong id="adminMobileMoreTitle">Más secciones</strong>
+            <small id="adminMobileContext">Administrador · ÖSS Kaffe</small>
+          </div>
+          <button class="mobile-sheet-close" id="adminMobileMoreClose" type="button" aria-label="Cerrar menú">
+            <span class="ui-icon" data-ui-icon="close" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="mobile-more-grid">
+          <button class="mobile-more-item" data-admin-mobile-tab="pastry" type="button">
+            <span class="ui-icon" data-ui-icon="pastry" aria-hidden="true"></span><span>Pastelería</span>
+          </button>
+          <button class="mobile-more-item" data-admin-mobile-tab="fichas" type="button">
+            <span class="ui-icon" data-ui-icon="id-card" aria-hidden="true"></span><span>RRHH</span>
+          </button>
+          <button class="mobile-more-item" data-admin-mobile-tab="traffic" type="button">
+            <span class="ui-icon" data-ui-icon="activity" aria-hidden="true"></span><span>Carga por hora</span>
+          </button>
+          <button class="mobile-more-item" data-admin-mobile-tab="settings" type="button">
+            <span class="ui-icon" data-ui-icon="settings" aria-hidden="true"></span><span>Ajustes</span>
+          </button>
+        </div>
+        <div class="mobile-more-footer">
+          <span class="mobile-user-summary">
+            <span class="ui-icon" data-ui-icon="user" aria-hidden="true"></span>
+            <span><strong id="adminMobileUser">Administrador</strong><small id="adminMobileStore">Sucursal</small></span>
+          </span>
+          <div class="mobile-session-actions">
+            <button class="mobile-store-button" id="adminMobileStoreSwitch" type="button">BCN</button>
+            <button class="mobile-session-button" id="adminMobileExit" type="button">
+              <span class="ui-icon" data-ui-icon="logout" aria-hidden="true"></span><span>Salir</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="print-grid-root" id="printGridRoot" aria-hidden="true"></div>
+    <div class="print-expense-root" id="printExpenseRoot" aria-hidden="true"></div>
+
+    <template id="emptyTemplate">
+      <div class="empty-state">Sin registros por ahora.</div>
+    </template>
+
+    <dialog id="monthlyHoursWarning" class="monthly-hours-dialog monthly-hours-warning" aria-labelledby="monthlyHoursTitle">
+      <h2 id="monthlyHoursTitle">Alerta — Exceso de horas mensuales</h2>
+      <p data-hours-context></p>
+      <p>Los siguientes empleados superan el total de horas permitidas:</p>
+      <div class="monthly-hours-table"><table>
+        <thead><tr><th>Empleado</th><th>Permitidas</th><th>Asignadas</th><th>Exceso</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p>Esta alerta volverá a aparecer en el próximo inicio de sesión si los excesos de horas no han sido corregidos.</p>
+      <button class="mini-button" type="button" data-hours-ok>OK</button>
+    </dialog>
+    <dialog id="monthlyHoursEditor" class="monthly-hours-dialog" aria-labelledby="monthlyHoursEditorTitle">
+      <h2 id="monthlyHoursEditorTitle">Control de horas mensuales</h2>
+      <form>
+        <p data-hours-employee></p>
+        <label>Vigente desde <input name="month" type="month" required></label>
+        <label><input name="enabled" type="checkbox" role="switch"> Activar control de horas mensuales</label>
+        <label>Horas mensuales por contrato <input name="contract" type="number" min="0" step="any" required></label>
+        <label>Horas mensuales por excedencia <input name="extra" type="number" min="0" step="any" required></label>
+        <label>Total de horas permitidas <output name="total"></output></label>
+        <p>Rige desde el mes elegido hasta la siguiente modificación registrada.</p>
+        <p data-hours-error role="status"></p>
+        <button class="mini-button" type="submit">Guardar límite</button>
+        <button class="mini-button" type="button" data-hours-cancel>Cancelar</button>
+      </form>
+    </dialog>
+    <script src="app-alerts.js?v=1"></script>
+    <script src="app-core.js?v=1"></script>
+    <script src="app-insights.js?v=2"></script>
+    <script src="app.js?v=91"></script>
+    <script src="install-app.js?v=1"></script>
+  </body>
+</html>

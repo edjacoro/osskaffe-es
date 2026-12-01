@@ -1,0 +1,6 @@
+# Local Netlify folder
+.netlify
+
+# Dependencias locales (Netlify las instala desde package-lock.json)
+node_modules/
+pnpm-lock.yaml

@@ -14,7 +14,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=52" />
+    <link rel="stylesheet" href="styles.css?v=53" />
     <!-- SheetJS para leer archivos Excel (.xlsx) -->
     <script src="xlsx.full.min.js"></script>
   </head>
@@ -1287,9 +1287,36 @@
       <div class="empty-state">Sin registros por ahora.</div>
     </template>
 
+    <dialog id="monthlyHoursWarning" class="monthly-hours-dialog monthly-hours-warning" aria-labelledby="monthlyHoursTitle">
+      <h2 id="monthlyHoursTitle">Alerta — Exceso de horas mensuales</h2>
+      <p data-hours-context></p>
+      <p>Los siguientes empleados superan el total de horas permitidas:</p>
+      <div class="monthly-hours-table"><table>
+        <thead><tr><th>Empleado</th><th>Permitidas</th><th>Asignadas</th><th>Exceso</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p>Esta alerta volverá a aparecer en el próximo inicio de sesión si los excesos de horas no han sido corregidos.</p>
+      <button class="mini-button" type="button" data-hours-ok>OK</button>
+    </dialog>
+    <dialog id="monthlyHoursEditor" class="monthly-hours-dialog" aria-labelledby="monthlyHoursEditorTitle">
+      <h2 id="monthlyHoursEditorTitle">Control de horas mensuales</h2>
+      <form>
+        <p data-hours-employee></p>
+        <label>Vigente desde <input name="month" type="month" required></label>
+        <label><input name="enabled" type="checkbox" role="switch"> Activar control de horas mensuales</label>
+        <label>Horas mensuales por contrato <input name="contract" type="number" min="0" step="any" required></label>
+        <label>Horas mensuales por excedencia <input name="extra" type="number" min="0" step="any" required></label>
+        <label>Total de horas permitidas <output name="total"></output></label>
+        <p>Rige desde el mes elegido hasta la siguiente modificación registrada.</p>
+        <p data-hours-error role="status"></p>
+        <button class="mini-button" type="submit">Guardar límite</button>
+        <button class="mini-button" type="button" data-hours-cancel>Cancelar</button>
+      </form>
+    </dialog>
+    <script src="app-alerts.js?v=1"></script>
     <script src="app-core.js?v=1"></script>
     <script src="app-insights.js?v=2"></script>
-    <script src="app.js?v=90"></script>
+    <script src="app.js?v=91"></script>
     <script src="install-app.js?v=1"></script>
   </body>
 </html>

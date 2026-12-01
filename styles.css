@@ -7746,3 +7746,36 @@ textarea:focus-visible {
     display: none !important;
   }
 }
+
+.monthly-hours-legend { display: inline-flex; align-items: center; gap: .25rem; }
+.monthly-hours-excess { color: #a51f2d !important; font-weight: 700; }
+.monthly-hours-dialog {
+  box-sizing: border-box;
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: 80dvh;
+  overflow: auto;
+  border: 1px solid #d4e6ec;
+  border-radius: 12px;
+  padding: 1rem;
+  color: #233a42;
+  background: white;
+  box-shadow: 0 8px 28px #243a4650;
+}
+.monthly-hours-dialog h2 { font-size: 1.15rem; }
+.monthly-hours-warning {
+  position: fixed;
+  inset: auto 1rem max(5rem, env(safe-area-inset-bottom)) auto;
+  margin: 0;
+  z-index: 50;
+  border-top: 5px solid #cb9a29;
+}
+.monthly-hours-table { overflow-x: auto; }
+.monthly-hours-table table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.monthly-hours-table th, .monthly-hours-table td {
+  padding: .35rem;
+  text-align: end;
+  border-bottom: 1px solid #d4e6ec;
+}
+.monthly-hours-table th:first-child { text-align: start; }
+#monthlyHoursEditor label { display: block; margin: .65rem 0; }
+#monthlyHoursEditor input:not([type="checkbox"]) { display: block; width: 100%; }
