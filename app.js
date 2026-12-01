@@ -434,7 +434,7 @@ const DEFAULT_SETTINGS = {
   storeLng: "",
   geoRadius: 120,
   lateTolerance: 5,
-  adminPin: "",
+  adminPin: "0000",
   palomaLeaveDate: "2026-07-01",
   holidaySeedVersion: HOLIDAY_SEED_VERSION,
   holidays: DEFAULT_HOLIDAYS_2026,
@@ -5848,9 +5848,9 @@ async function tryAdminPin() {
   const pinInput = document.querySelector("#adminPinInput");
   const pinError = document.querySelector("#pinError");
   const pin = pinInput.value.trim();
-  const correct = state.settings.adminPin;
+  const correct = state.settings.adminPin || "0000";
   const sharedLogin = await connectSharedState('admin');
-  if (sharedLogin.authenticated && (sharedLogin.available || (correct && pin === correct))) {
+  if (sharedLogin.authenticated && (sharedLogin.available || pin === correct)) {
     pinError.hidden = true;
     showLocationStep("admin");
     if (sharedLogin.recoveredTeamMembers) {

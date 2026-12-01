@@ -240,6 +240,7 @@ export function employeeState(fullState, employeeId) {
   const { adminPin: _adminPin, adminEmail: _adminEmail, ...employeeSettings } = fullState.settings || {};
   return {
     ...fullState,
+    monthlyHoursLimits: undefined,
     punches: (fullState.punches || []).filter((item) => item.employeeId === employeeId),
     changes: (fullState.changes || []).filter((item) => item.employeeId === employeeId),
     wasteRecords: (fullState.wasteRecords || []).filter((item) => item.employeeId === employeeId),
@@ -265,6 +266,7 @@ export function visitorState(fullState) {
   } = fullState.settings || {};
   return {
     ...fullState,
+    monthlyHoursLimits: undefined,
     punches: [],
     changes: fullState.changes || [],
     trafficData: [],
@@ -981,7 +983,7 @@ function mergePersistedBistroExpenses(currentExpenses = [], submittedExpenses = 
 }
 
 export function mergeAdminState(current, submitted) {
-  if (!current || typeof current !== "object") return submitted;
+  if (!current || typeof current !== "object") return { ...submitted, monthlyHoursLimits: undefined };
   const salesDeletionTombstones = {
     ...(submitted.salesDeletionTombstones || {}),
     ...(current.salesDeletionTombstones || {}),
@@ -1023,6 +1025,7 @@ export function mergeAdminState(current, submitted) {
     profiles: { ...(submitted.profiles || {}), ...(current.profiles || {}) },
     baseSchedules: { ...(submitted.baseSchedules || {}), ...(current.baseSchedules || {}) },
     contracts: { ...(submitted.contracts || {}), ...(current.contracts || {}) },
+    monthlyHoursLimits: current.monthlyHoursLimits,
     contractHistory: current.contractHistory || submitted.contractHistory || null,
     // Las solicitudes se guardan por /api/changes; una copia global antigua no puede reordenarlas ni resucitarlas.
     changes: current.changes || [],

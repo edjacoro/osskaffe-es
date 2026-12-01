@@ -9,8 +9,8 @@ assert.match(html, /id="pdfWeekPicker"/);
 assert.match(html, /id="printWeekPdf"[^>]*>PDF semana</i);
 assert.match(html, /id="printPdf"[^>]*>PDF mes</i);
 assert.match(html, /id="printGridRoot"/);
-assert.match(html, /app\.js\?v=90/);
-assert.match(html, /styles\.css\?v=52/);
+assert.match(html, /app\.js\?v=91/);
+assert.match(html, /styles\.css\?v=53/);
 
 assert.match(appSource, /const SCHEDULE_TIMELINE_START = 7/);
 assert.match(appSource, /const SCHEDULE_TIMELINE_END = 22/);
@@ -46,12 +46,17 @@ assert.equal(septemberWeeks.length, 5);
 assert.deepEqual(septemberWeeks[0], { start: "2026-08-31", end: "2026-09-06" });
 assert.deepEqual(septemberWeeks[4], { start: "2026-09-28", end: "2026-10-04" });
 
+await import("../app-alerts.js");
 const legendStart = appSource.indexOf("function renderLegend()");
 const legendEnd = appSource.indexOf("function getHiddenGridEmployees()", legendStart);
 assert.ok(legendStart >= 0 && legendEnd > legendStart);
 const renderLegendForTest = new Function("context", `
   const { els, activeMonth, appRole, getHiddenGridEmployees, getMonthDays, toDateInput,
     getEmployeesForMonth, getShiftsForDate, formatHours, escapeHtml } = context;
+  const state = {}, activeLocationId = "madrid";
+  let monthlyHoursAlerts = [];
+  const monthInputValue = (month) => month;
+  const renderMonthlyHoursWarning = () => {};
   ${appSource.slice(legendStart, legendEnd)}
   return renderLegend();
 `);
