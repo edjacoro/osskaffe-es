@@ -4106,17 +4106,6 @@ function getEmployeeScheduleForDate(employeeId, dateKey) {
   return version || normalizeScheduleDefinition(schedule);
 }
 
-function saveEmployeeBaseScheduleVersion(employeeId, schedule, effectiveFrom) {
-  if (!isDateKey(effectiveFrom)) return false;
-  const current = getEmployeeBaseSchedule(employeeId);
-  const version = {
-    effectiveFrom,
-    ...normalizeScheduleDefinition(schedule),
-  };
-  state.baseSchedules[employeeId] = upsertScheduleVersion(current, version);
-  return true;
-}
-
 function scheduleDefinitionsEqual(first, second) {
   return JSON.stringify(normalizeScheduleDefinition(first)) === JSON.stringify(normalizeScheduleDefinition(second));
 }
@@ -4295,14 +4284,8 @@ function getRealHoursForMonth(monthDate, locationId = activeLocationId) {
   return total;
 }
 
-function parseSaleHour(value) {
-  const raw = String(value || '').trim();
-  if (!raw) return null;
-  const match = raw.match(/(\d{1,2})(?::|\.|h)?(\d{2})?/i);
-  if (!match) return null;
-  const hour = Number(match[1]);
-  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
-  return hour;
+function parseSaleHour(sale) {
+  return OssSaleClock.saleClock(sale)?.hour ?? null;
 }
 
 function getHourlySalesAnalysis(monthDate = trafficActiveMonth) {
@@ -4318,7 +4301,7 @@ function getHourlySalesAnalysis(monthDate = trafficActiveMonth) {
     .forEach((sale) => {
       const tickets = saleTicketCount(sale);
       const total = Number(sale.total || 0);
-      const hour = parseSaleHour(sale.time);
+      const hour = parseSaleHour(sale);
       if (hour === null) {
         unassignedTickets += tickets;
         unassignedSales += total;
@@ -4515,7 +4498,7 @@ function renderPeakProductInsights(analysis) {
   const peakSource = analysis.criticalRows.length ? analysis.criticalRows : analysis.hourlyRows.slice(0, 10);
   const peakKeys = new Set(peakSource.slice(0, 10).map((item) => `${item.date}-${item.hour}`));
   const peakSales = getLocationSales().filter((sale) => {
-    const hour = parseSaleHour(sale.time);
+    const hour = parseSaleHour(sale);
     return hour !== null
       && sale.date.startsWith(monthInputValue(trafficActiveMonth))
       && peakKeys.has(`${sale.date}-${hour}`);
@@ -5039,15 +5022,14 @@ function applyMadridScheduleSeed(nextState) {
   if (!nextState.baseSchedules) nextState.baseSchedules = {};
 
   const guillermina = nextState.employees.find((employee) => employee.id === "guillermo");
-  if (guillermina) {
+  if (guillermina && !nextState.profiles.guillermo?.adminFichaSaved) {
     guillermina.label = "Guillermina";
     guillermina.preferredName = "Guillermina";
   }
   nextState.profiles.guillermo = {
     fullName: "Guillermo",
     ...nextState.profiles.guillermo,
-    preferredName: "Guillermina",
-    locationId: "madrid",
+    ...(nextState.profiles.guillermo?.adminFichaSaved ? {} : { preferredName: "Guillermina", locationId: "madrid" }),
   };
 
   const mechi = nextState.employees.find((employee) => employee.id === "mechi");
@@ -5055,8 +5037,9 @@ function applyMadridScheduleSeed(nextState) {
   nextState.profiles.mechi = {
     area: "Pastelería",
     ...nextState.profiles.mechi,
-    preferredName: nextState.profiles.mechi?.preferredName || "Mechi",
-    locationId: "madrid",
+    ...(nextState.profiles.mechi?.adminFichaSaved ? {} : {
+      preferredName: nextState.profiles.mechi?.preferredName || "Mechi", locationId: "madrid",
+    }),
   };
 
   if (!nextState.employees.some((employee) => employee.id === "barista-tarde")) {
@@ -5074,9 +5057,9 @@ function applyMadridScheduleSeed(nextState) {
   }
   nextState.profiles["barista-tarde"] = {
     ...(nextState.profiles["barista-tarde"] || {}),
-    preferredName: "Barista Tarde",
-    area: "Barista",
-    locationId: "madrid",
+    ...(nextState.profiles["barista-tarde"]?.adminFichaSaved ? {} : {
+      preferredName: "Barista Tarde", area: "Barista", locationId: "madrid",
+    }),
   };
   nextState.baseSchedules["barista-tarde"] = normalizeBaseSchedule(
     nextState.baseSchedules["barista-tarde"] || createBlankBaseSchedule()
@@ -7740,6 +7723,7 @@ function renderAdminFichas() {
 
   if (activeAdminFichaEditId) {
     const activeForm = container.querySelector(`[data-ficha-form="${activeAdminFichaEditId}"]`);
+    if (activeForm?.dataset.saving || activeForm?.querySelector("[data-contract-pdf]:disabled, [data-contract-preview] button")) return;
     if (activeForm && !activeForm.hidden) {
       adminFichaEditDraft = readFichaForm(activeForm);
       adminBaseScheduleEditDraft = readBaseScheduleForm(activeForm);
@@ -7820,11 +7804,16 @@ function renderAdminFichas() {
             <input name="payrollRegistered" type="checkbox"${formProfile.payrollRegistered === true || formProfile.payrollRegistered === 'true' ? ' checked' : ''} />
             <span class="payroll-toggle-ui" data-on="Sí" data-off="No"></span>
           </label>
+          <section class="ficha-schedule-summary">
+            <label>Completar desde contrato PDF <input type="file" data-contract-pdf accept=".pdf,application/pdf"></label>
+            <p data-contract-status role="status">Elegí y revisá los datos antes de guardar la ficha.</p>
+            <div data-contract-preview></div>
+          </section>
           <div class="ficha-edit-grid">
             <label>Nombre completo
               <input name="fullName" type="text" value="${escapeHtml(formProfile.fullName || '')}" />
             </label>
-            <label>Nombre visible en la app
+            <label>Nombre en Grilla
               <input name="preferredName" type="text" value="${escapeHtml(formProfile.preferredName || '')}" placeholder="Si queda vacío se usa el primer nombre legal" />
             </label>
             <label>Teléfono
@@ -7881,6 +7870,7 @@ function renderAdminFichas() {
             <textarea name="adminNotes" rows="3" placeholder="Observaciones, documentación pendiente...">${escapeHtml(formProfile.adminNotes || '')}</textarea>
           </label>
           ${renderBaseScheduleEditor(emp, formSchedule)}
+          <p data-ficha-save-status role="status"></p>
           <div class="ficha-edit-actions">
             <button class="primary-button" type="submit">Guardar cambios</button>
             <button class="ghost-button" type="button" data-cancel-ficha="${emp.id}">Cancelar</button>
@@ -7947,35 +7937,49 @@ function renderAdminFichas() {
       }
     };
     bindBaseScheduleEditor(form);
+    bindContractPdf(form, updateDraft);
     form.addEventListener("input", updateDraft);
     form.addEventListener("change", updateDraft);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const data = readFichaForm(form);
       const employeeId = form.dataset.fichaForm;
       const employee = state.employees.find((item) => item.id === employeeId);
-      if (!employee) return;
-      const previousEmployee = structuredClone(employee);
-      const previousProfile = state.profiles?.[employeeId] ? structuredClone(state.profiles[employeeId]) : null;
-      const previousSchedule = state.baseSchedules?.[employeeId]
-        ? structuredClone(state.baseSchedules[employeeId])
-        : null;
+      if (!employee || form.dataset.saving === "true") return;
+      const profile = readFichaForm(form);
+      if (profile.preferredName === String(getProfile(employeeId).preferredName || "").trim()) delete profile.preferredName;
       const effectiveFrom = toDateInput(new Date());
-      const previousEffectiveSchedule = getEmployeeScheduleForDate(employeeId, effectiveFrom);
       const nextSchedule = readBaseScheduleForm(form);
-      if (!scheduleDefinitionsEqual(previousEffectiveSchedule, nextSchedule)) {
-        saveEmployeeBaseScheduleVersion(employeeId, nextSchedule, effectiveFrom);
-      }
-      applyProfileData(employeeId, data);
-      if (!await persistTeamMemberNow(employeeId)) {
-        Object.assign(employee, previousEmployee);
-        if (previousProfile) state.profiles[employeeId] = previousProfile;
-        else delete state.profiles[employeeId];
-        if (previousSchedule) state.baseSchedules[employeeId] = previousSchedule;
-        else delete state.baseSchedules[employeeId];
-        alert('La ficha no se modificÃ³ porque Netlify no confirmÃ³ el guardado. Los datos permanecen en el formulario para que puedas reintentar.');
+      const currentSchedule = getEmployeeScheduleForDate(employeeId, effectiveFrom);
+      const baseSchedule = scheduleDefinitionsEqual(currentSchedule, nextSchedule) ? null
+        : upsertScheduleVersion(getEmployeeBaseSchedule(employeeId), {
+          effectiveFrom, ...normalizeScheduleDefinition(nextSchedule),
+        });
+      const status = form.querySelector("[data-ficha-save-status]");
+      form.dataset.saving = "true";
+      const controls = [...form.elements].filter((control) => !control.disabled);
+      controls.forEach((control) => { control.disabled = true; });
+      status.textContent = "Guardando ficha…";
+      const result = await sendSharedMutation("/api/team", {
+        action: "update-ficha", employeeId, profile, baseSchedule,
+      }, "No se pudo guardar la ficha.");
+      delete form.dataset.saving;
+      controls.forEach((control) => { control.disabled = false; });
+      if (!result.ok || (!result.local && (!result.payload?.profile || !result.payload?.employee))) {
+        status.textContent = result.error || "El servidor no confirmó el guardado. Podés reintentar.";
         return;
       }
+      if (result.local) {
+        const previous = getProfile(employeeId);
+        const originalLabel = employee.label;
+        applyProfileData(employeeId, { ...profile, adminFichaSaved: true });
+        if (!Object.hasOwn(profile, "preferredName") || profile.preferredName === (previous.preferredName || "")) employee.label = originalLabel;
+      } else {
+        const index = state.employees.findIndex((item) => item.id === employeeId);
+        if (index >= 0) state.employees[index] = result.payload.employee;
+        state.profiles[employeeId] = result.payload.profile;
+        sharedStateEtag = null;
+      }
+      if (baseSchedule) state.baseSchedules[employeeId] = baseSchedule;
       saveState({ shared: false });
       populateSelectors();
       renderEmployeeChoiceButtons();
@@ -8123,6 +8127,65 @@ function syncBaseScheduleRow(row) {
   row.classList.toggle("is-disabled", !enabled);
   row.querySelectorAll('input[type="time"]').forEach((input) => {
     input.disabled = !enabled;
+  });
+}
+
+function bindContractPdf(form, updateDraft) {
+  const input = form.querySelector("[data-contract-pdf]");
+  const status = form.querySelector("[data-contract-status]");
+  const preview = form.querySelector("[data-contract-preview]");
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    if (!file) return;
+    input.value = "";
+    preview.replaceChildren();
+    status.textContent = "Leyendo contrato…";
+    input.disabled = true;
+    try {
+      const fields = Object.entries(await OssContractPdf.read(file));
+      if (!form.isConnected) return;
+      if (!fields.length) {
+        status.textContent = "No encontré campos identificables. Podés completar los datos a mano.";
+        return;
+      }
+      const choices = [];
+      for (const [name, value] of fields) {
+        const field = form.elements.namedItem(name);
+        if (!field || name === "preferredName") continue;
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = field.type === "checkbox" ? !field.checked && value === true : !field.value;
+        const caption = field.labels?.[0]?.textContent.trim() || name;
+        const label = document.createElement("label");
+        const description = name === "locationId" ? getLocation(value).label
+          : typeof value === "boolean" ? (value ? "Sí" : "No") : value;
+        label.append(checkbox, " ", caption.split("\n")[0].trim(), ": ", description);
+        const row = document.createElement("div");
+        row.append(label);
+        preview.append(row);
+        choices.push({ checkbox, field, value });
+      }
+      const apply = document.createElement("button");
+      apply.type = "button";
+      apply.className = "mini-button";
+      apply.textContent = "Usar campos marcados";
+      apply.onclick = () => {
+        for (const { checkbox, field, value } of choices) {
+          if (!checkbox.checked) continue;
+          if (field.type === "checkbox") field.checked = value;
+          else field.value = value;
+        }
+        updateDraft();
+        preview.replaceChildren();
+        status.textContent = "Revisá los datos y pulsá Guardar cambios.";
+      };
+      preview.append(apply);
+      status.textContent = "Elegí los datos que querés incorporar. Los campos completos requieren selección manual.";
+    } catch (error) {
+      status.textContent = error.message || "No se pudo leer el contrato.";
+    } finally {
+      input.disabled = false;
+    }
   });
 }
 
@@ -11426,7 +11489,7 @@ function analysisDate(value) {
 }
 
 function scheduledBaristasForSale(sale) {
-  const hour = parseSaleHour(sale.time);
+  const hour = parseSaleHour(sale);
   if (hour === null || !sale.date) return [];
   return getShiftsForDate(sale.date)
     .filter((shift) => shift.start <= hour && shift.end > hour)
@@ -11446,7 +11509,7 @@ function createAnalysisBaristaResolver() {
   return (sale) => {
     const direct = String(sale?.barista || '').trim();
     if (direct) return [direct];
-    const hour = parseSaleHour(sale?.time);
+    const hour = parseSaleHour(sale);
     if (hour === null || !sale?.date) return [];
     const slotKey = `${sale.date}|${hour}`;
     if (labelsByDateHour.has(slotKey)) return labelsByDateHour.get(slotKey);
@@ -11482,7 +11545,7 @@ function buildAnalysisGroups(sales, type, resolveBaristas = saleBaristaLabels) {
 
   sales.forEach((sale) => {
     const date = analysisDate(sale.date);
-    const hour = parseSaleHour(sale.time);
+    const hour = parseSaleHour(sale);
     if (type === 'hour') {
       const key = hour === null ? 'sin-hora' : String(hour).padStart(2, '0');
       add(key, hour === null ? 'Sin hora' : `${key}:00–${key}:59`, sale);
@@ -11525,10 +11588,11 @@ function getAnalysisFilterSummary(filters) {
   return `${formatHumanDate(filters.dateFrom)} al ${formatHumanDate(filters.dateTo)} · ${dayLabel} · ${String(filters.hourFrom).padStart(2, '0')}:00–${String(filters.hourTo).padStart(2, '0')}:59 · ${baristaLabel}`;
 }
 
-function exportFinAnalysisCsv(filters, groups) {
+function exportFinAnalysisCsv(filters, groups, missingHourNote) {
   const rows = [
     ['ANÁLISIS DE VENTAS', getLocation().label],
     ['Filtros', getAnalysisFilterSummary(filters)],
+    ...(missingHourNote ? [['Cobertura horaria', missingHourNote]] : []),
     [],
     ['Segmento', 'Venta', 'Pedidos', 'Unidades', 'Ticket promedio'],
     ...groups.map((row) => [
@@ -11581,16 +11645,30 @@ function renderFinAnalysis() {
   const resolveBaristas = createAnalysisBaristaResolver();
   const baristas = getAnalysisBaristaOptions(allLocationSales);
   const weekdayByDate = new Map();
-  const selectedSales = allLocationSales.filter((sale) => {
+  const salesByPeriod = allLocationSales.filter((sale) => {
     if (!sale.date || sale.date < filters.dateFrom || sale.date > filters.dateTo) return false;
     if (!weekdayByDate.has(sale.date)) weekdayByDate.set(sale.date, analysisDate(sale.date).getDay());
     const day = weekdayByDate.get(sale.date);
     if (selectedWeekdays.length && !selectedWeekdays.includes(String(day))) return false;
-    const hour = parseSaleHour(sale.time);
-    if (hour !== null && (hour < Number(filters.hourFrom) || hour > Number(filters.hourTo))) return false;
     if (filters.barista !== 'all' && !resolveBaristas(sale).includes(filters.barista)) return false;
     return true;
   });
+  const { matching: selectedSales, unknown } = OssSaleClock.splitByHour(
+    salesByPeriod, Number(filters.hourFrom), Number(filters.hourTo), filters.type,
+  );
+  const missingHourBySource = new Map();
+  unknown.forEach((sale) => {
+    const label = sale._isSummary ? 'Resúmenes sin detalle horario'
+      : sale._source === 'bistrosoft' ? 'Bistrosoft' : 'Otras ventas';
+    const row = missingHourBySource.get(label) || { sales: 0, tickets: 0 };
+    row.sales += Number(sale.total || 0);
+    row.tickets += saleTicketCount(sale);
+    missingHourBySource.set(label, row);
+  });
+  const missingHourNote = unknown.length
+    ? 'Fuera del cálculo por falta de hora: ' + [...missingHourBySource].map(([label, row]) =>
+        `${label}: ${row.tickets} pedidos · ${formatEur(row.sales)}`).join(' | ')
+    : '';
   const totalSales = selectedSales.reduce((sum, sale) => sum + Number(sale.total || 0), 0);
   const totalTickets = selectedSales.reduce((sum, sale) => sum + saleTicketCount(sale), 0);
   const ticketSales = selectedSales.reduce((sum, sale) => sum + saleTicketRevenue(sale), 0);
@@ -11675,6 +11753,7 @@ function renderFinAnalysis() {
         <thead><tr><th>Segmento</th><th class="fin-cell-num">Venta</th><th class="fin-cell-num">Pedidos</th><th class="fin-cell-num">Unidades</th><th class="fin-cell-num">Ticket prom.</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="5" class="empty-state">Sin resultados.</td></tr>'}</tbody>
       </table></div>
+      <p class="analysis-source-note"${missingHourNote ? '' : ' hidden'}>${escapeHtml(missingHourNote)}</p>
       <p class="analysis-source-note">Barista: se usa el dato de Bistrosoft cuando está disponible; si falta, se atribuye según quién figuraba trabajando en la grilla durante esa hora.</p>
     </section>`;
 
@@ -11734,7 +11813,7 @@ function renderFinAnalysis() {
       target.value = finAnalysisFilters[target.name];
     }
   });
-  el.querySelector('#analysisExportCsv')?.addEventListener('click', () => exportFinAnalysisCsv(filters, groups));
+  el.querySelector('#analysisExportCsv')?.addEventListener('click', () => exportFinAnalysisCsv(filters, groups, missingHourNote));
   el.querySelector('#analysisPrint')?.addEventListener('click', printFinAnalysis);
 }
 

@@ -1,3 +1,4 @@
+import "../../app-sale-clock.js";
 import crypto from "node:crypto";
 import { getStore } from "@netlify/blobs";
 import { purgeDeletedTeamMembersState } from "./_team.mjs";
@@ -362,8 +363,13 @@ export async function loginBistrosoft(locationId = DEFAULT_LOCATION_ID) {
 }
 
 function bistroDateToIso(value) {
-  const [day, month, year] = String(value).split("-");
-  return `${year}-${month}-${day}`;
+  const raw = String(value || "").trim();
+  const iso = /^(\d{4}-\d{2}-\d{2})(?:$|[T ])/.exec(raw);
+  if (iso) return iso[1];
+  const local = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:$| )/.exec(raw);
+  if (!local) return "";
+  const [, day, month, year] = local;
+  return year + "-" + month.padStart(2, "0") + "-" + day.padStart(2, "0");
 }
 
 function paymentMethod(sale) {
@@ -497,7 +503,8 @@ async function enrichBistroSaleItems(sales, cookies, locationId, options = {}) {
       const query = new URLSearchParams({
         SaleId: sale.rawSaleId,
         ShopCode: sale.shopCode,
-        Timestamp: `${sale.rawDate} ${sale.time}`,
+        Timestamp: /[T ]\d{1,2}:\d{2}/.test(sale.rawDate)
+          ? sale.rawDate : `${sale.rawDate} ${sale.time}`.trim(),
         RelatedDeviceId: sale.relatedDeviceId,
         UUID: sale.uuid,
       });
@@ -553,7 +560,7 @@ export async function getBistroSales(
         bistroId: `bistro-${stableId}`,
         locationId: id,
         date: bistroDateToIso(sale.date),
-        time: String(sale.hour || ""),
+        time: OssSaleClock.saleClock(sale)?.time || "",
         ticketNumber: String(sale.id || ""),
         total: Number(sale.amount || 0),
         count: 1,
@@ -844,6 +851,7 @@ export function mergeBistroSaleDetail(sale, previous, locationId = DEFAULT_LOCAT
   return {
     ...sale,
     locationId: normalizeLocationId(locationId),
+    time: OssSaleClock.saleClock(sale)?.time || OssSaleClock.saleClock(previous)?.time || "",
     items,
     detailStatus: items.length
       ? "complete"

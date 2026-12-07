@@ -27,7 +27,7 @@ function cleanEmployee(input = {}, existing = {}) {
   const id = String(input.id || existing.id || "").trim();
   const label = String(input.label || existing.label || "").trim().slice(0, 80);
   const role = String(input.role || existing.role || "Barista").trim().slice(0, 80);
-  const preferredName = String(input.preferredName || existing.preferredName || "").trim().slice(0, 80);
+  const preferredName = String(input.preferredName ?? existing.preferredName ?? "").trim().slice(0, 80);
   const color = /^#[0-9a-f]{6}$/i.test(String(input.color || ""))
     ? String(input.color).toLowerCase()
     : existing.color || "#416877";
@@ -61,6 +61,43 @@ function cleanNestedRecord(value) {
   delete clean.password;
   delete clean.passwordHash;
   return clean;
+}
+
+const FICHA_FIELDS = [
+  "fullName", "preferredName", "phone", "email", "address", "dni", "ssNumber",
+  "iban", "area", "contractType", "startDate", "emergencyName", "emergencyPhone", "adminNotes",
+];
+
+export function updateAdminFichaState(current, body = {}) {
+  const id = String(body.employeeId || "");
+  const employee = (current?.employees || []).find((item) => item.id === id);
+  // Algunos miembros de la plantilla inicial todavía no tienen un registro remoto.
+  const fallback = DEFAULT_TEAM.find((item) => item.id === id);
+  const existing = employee || fallback;
+  if (!existing) throw new Error("Empleado invalido.");
+  const submitted = body.profile;
+  if (!submitted || typeof submitted !== "object" || Array.isArray(submitted)) {
+    throw new Error("Perfil invalido.");
+  }
+  const profile = { ...current?.profiles?.[id] };
+  for (const field of FICHA_FIELDS) {
+    if (Object.hasOwn(submitted, field)) profile[field] = String(submitted[field] ?? "").trim();
+  }
+  if (typeof submitted.payrollRegistered === "boolean") profile.payrollRegistered = submitted.payrollRegistered;
+  const locationId = LOCATION_IDS.includes(submitted.locationId) ? submitted.locationId : existing.locationId;
+  const preferredName = Object.hasOwn(submitted, "preferredName")
+    ? profile.preferredName.slice(0, 80)
+    : existing.preferredName || "";
+  profile.preferredName = preferredName;
+  const label = preferredName || (Object.hasOwn(submitted, "preferredName") && existing.preferredName
+    ? profile.fullName?.split(/\s+/)[0] || existing.label
+    : existing.label);
+  const next = upsertTeamMemberState(current, {
+    employee: { ...existing, locationId, preferredName, label },
+    profile: { ...profile, adminFichaSaved: true },
+    baseSchedule: body.baseSchedule,
+  });
+  return next;
 }
 
 export function upsertTeamMemberState(current, body = {}) {

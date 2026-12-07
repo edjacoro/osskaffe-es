@@ -145,7 +145,7 @@ assert.match(styles, /\.fin-sync-actions \.ghost-button \{[\s\S]*?min-height: 34
 assert.match(styles, /\.fin-import-layout \{[\s\S]*?0\.72fr[\s\S]*?1\.45fr/);
 
 assert.match(appSource, /id="analysisExportCsv">Exportar CSV/);
-assert.match(appSource, /function exportFinAnalysisCsv\(filters, groups\)/);
+assert.match(appSource, /function exportFinAnalysisCsv\(filters, groups, missingHourNote\)/);
 assert.match(appSource, /getAnalysisFilterSummary\(filters\)/);
 assert.match(appSource, /function createAnalysisBaristaResolver\(\)/);
 assert.match(appSource, /if \(!shiftsByDate\.has\(sale\.date\)\) shiftsByDate\.set\(sale\.date, getShiftsForDate\(sale\.date\)\)/);
@@ -156,7 +156,7 @@ assert.match(appSource, /id="finAiDateTo" type="date"/);
 assert.match(appSource, /function answerFinAiQuestion\(question, salesOverride = null, expensesOverride = null, periodOverride = null\)/);
 assert.match(appSource, /const period = periodOverride \|\| getFinAiPeriod\(question, allSales\)/);
 assert.match(html, /styles\.css\?v=53/);
-assert.match(html, /app\.js\?v=91/);
+assert.match(html, /app\.js\?v=93/);
 assert.match(styles, /\.heatmap-day-total-cell \{[\s\S]*?position: sticky;[\s\S]*?right: 0;/);
 assert.match(styles, /@media \(min-width: 1100px\) \{[\s\S]*?\.traffic-visual-grid \{[\s\S]*?0\.34fr[\s\S]*?1\.66fr/);
 assert.match(styles, /\.traffic-visual-grid \.traffic-heatmap-scroll \{[\s\S]*?overflow-x: hidden/);

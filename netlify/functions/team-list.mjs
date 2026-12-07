@@ -4,7 +4,7 @@ import {
   response,
   updateState,
 } from "./_shared.mjs";
-import { deleteRetiredBarcelonaEncargadoState, deleteTestTeamMemberState, publicTeamEmployees, upsertTeamMemberState } from "./_team.mjs";
+import { deleteRetiredBarcelonaEncargadoState, deleteTestTeamMemberState, publicTeamEmployees, updateAdminFichaState, upsertTeamMemberState } from "./_team.mjs";
 
 export default async (request) => {
   if (request.method === "DELETE") {
@@ -52,11 +52,16 @@ export default async (request) => {
       return response({ ok: false, error: "Solicitud invalida." }, 400);
     }
     try {
-      const state = await updateState((current) => upsertTeamMemberState(current, body));
-      const employeeId = String(body.employee?.id || "");
+      const editingFicha = body.action === "update-ficha";
+      const state = await updateState((current) => editingFicha
+        ? updateAdminFichaState(current, body)
+        : upsertTeamMemberState(current, body));
+      const employeeId = String(editingFicha ? body.employeeId : body.employee?.id || "");
       return response({
         ok: true,
         employee: (state.employees || []).find((employee) => employee.id === employeeId) || null,
+        profile: editingFicha ? state.profiles?.[employeeId] : undefined,
+        revision: editingFicha ? state._meta?.revision : undefined,
         persistedAt: new Date().toISOString(),
       });
     } catch (error) {

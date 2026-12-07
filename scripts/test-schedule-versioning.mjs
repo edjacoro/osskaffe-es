@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { upsertTeamMemberState } from "../netlify/functions/_team.mjs";
+import { updateAdminFichaState } from "../netlify/functions/_team.mjs";
 
 const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 const helperStart = appSource.indexOf("function selectScheduleVersion");
@@ -77,11 +77,12 @@ assert.deepEqual(getBaseShifts("2026-09-17").map(({ employeeId, start, end }) =>
   { employeeId: "ana", start: 10, end: 16 },
 ], "Desde la fecha efectiva debe usarse la nueva grilla de la ficha.");
 
-const persisted = upsertTeamMemberState({
+const persisted = updateAdminFichaState({
   employees: [{ id: "ana", label: "Ana", role: "Barista", locationId: "barcelona", active: true }],
   baseSchedules: {},
 }, {
-  employee: { id: "ana", label: "Ana", role: "Barista", locationId: "barcelona", active: true },
+  employeeId: "ana",
+  profile: {},
   baseSchedule: {
     mode: "weekly",
     weeks: { a: {}, b: {} },
@@ -90,7 +91,7 @@ const persisted = upsertTeamMemberState({
 });
 assert.equal(persisted.baseSchedules.ana.versions[0].effectiveFrom, "2026-09-17");
 
-assert.match(appSource, /saveEmployeeBaseScheduleVersion\(employeeId, nextSchedule, effectiveFrom\)/);
+assert.ok(appSource.includes("upsertScheduleVersion(getEmployeeBaseSchedule(employeeId), {"));
 assert.match(appSource, /Los horarios que modifiques se aplicarán desde/);
 assert.doesNotMatch(appSource, /data-schedule-locked/,
   "Las fichas asociadas a una planificacion anterior ya no deben quedar bloqueadas.");
