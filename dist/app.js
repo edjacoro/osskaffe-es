@@ -434,7 +434,7 @@ const DEFAULT_SETTINGS = {
   storeLng: "",
   geoRadius: 120,
   lateTolerance: 5,
-  adminPin: "0000",
+  adminPin: "",
   palomaLeaveDate: "2026-07-01",
   holidaySeedVersion: HOLIDAY_SEED_VERSION,
   holidays: DEFAULT_HOLIDAYS_2026,
@@ -942,6 +942,8 @@ const els = {
   backupStatus: document.querySelector("#backupStatus"),
 };
 
+let monthlyHoursAlerts = [];
+const monthlyHoursSession = OssAlerts.createSession();
 startApp();
 
 function startApp() {
@@ -1112,6 +1114,10 @@ function bindEvents() {
   });
 
   els.employeeLegend.addEventListener("click", (event) => {
+    if (event.target.closest("[data-hours-warning]")) {
+      renderMonthlyHoursWarning(true);
+      return;
+    }
     const button = event.target.closest("[data-grid-employee]");
     if (!button) return;
     const hidden = getHiddenGridEmployees();
@@ -1505,6 +1511,7 @@ function setActiveTab(tab) {
     tab = 'fichas';
   }
   activeAdminTab = tab;
+  if (tab !== "schedule") document.querySelector("#monthlyHoursWarning").close();
   if (tab === "finanzas") resetFinTodayView();
   document.querySelectorAll(".nav-item").forEach((button) => {
     button.classList.toggle("is-active", button.dataset.tab === tab);
@@ -1624,6 +1631,8 @@ function renderPdfWeekPicker() {
 function renderLegend() {
   const hidden = getHiddenGridEmployees();
   const monthDays = getMonthDays(activeMonth).map(toDateInput);
+  const alerts = [];
+  const period = monthInputValue(activeMonth);
   els.employeeLegend.innerHTML = getEmployeesForMonth(activeMonth).map((employee) => {
     const totals = monthDays.reduce((result, dateKey) => {
       const dayShifts = getShiftsForDate(dateKey).filter((shift) => shift.employeeId === employee.id);
@@ -1631,21 +1640,30 @@ function renderLegend() {
       if (dayShifts.length) result.days += 1;
       return result;
     }, { hours: 0, days: 0 });
+    const warning = appRole === "admin" && OssAlerts.rules.monthlyHours({
+      employee, assigned: totals.hours, history: state.monthlyHoursLimits,
+      location: activeLocationId, period,
+    });
+    if (warning) alerts.push(warning);
     const isHidden = hidden.has(employee.id);
     return `
-      <button class="legend-item legend-toggle${isHidden ? " is-off" : ""}" type="button"
+      <div class="monthly-hours-legend"><button class="legend-item legend-toggle${isHidden ? " is-off" : ""}" type="button"
         data-grid-employee="${employee.id}" aria-pressed="${isHidden ? "false" : "true"}"
         title="${isHidden ? "Mostrar" : "Ocultar"} a ${escapeHtml(employee.label)} en esta grilla">
         <span class="legend-swatch" style="background:${employee.color}"></span>
         <span class="legend-copy">
           <strong>${escapeHtml(employee.label)}</strong>
           ${appRole === "admin"
-            ? `<small title="Días con turnos programados o aprobados">${formatHours(totals.hours)}/mes (${totals.days} d)</small>`
+            ? `<small class="${warning ? "monthly-hours-excess" : ""}" title="Días con turnos programados o aprobados">${formatHours(totals.hours)}/mes (${totals.days} d)</small>`
             : `<small>${formatHours(totals.hours)} este mes</small>`}
         </span>
       </button>
+      ${warning ? `<button class="mini-button monthly-hours-excess" type="button" data-hours-warning aria-label="Ver exceso de ${escapeHtml(employee.label)}" title="${hoursAlertValue(warning.assigned)} / ${hoursAlertValue(warning.permitted)}. Exceso: ${hoursAlertValue(warning.excess)}">⚠</button>` : ""}
+      </div>
     `;
   }).join("");
+  monthlyHoursAlerts = alerts;
+  renderMonthlyHoursWarning();
 }
 
 function getHiddenGridEmployees() {
@@ -4088,17 +4106,6 @@ function getEmployeeScheduleForDate(employeeId, dateKey) {
   return version || normalizeScheduleDefinition(schedule);
 }
 
-function saveEmployeeBaseScheduleVersion(employeeId, schedule, effectiveFrom) {
-  if (!isDateKey(effectiveFrom)) return false;
-  const current = getEmployeeBaseSchedule(employeeId);
-  const version = {
-    effectiveFrom,
-    ...normalizeScheduleDefinition(schedule),
-  };
-  state.baseSchedules[employeeId] = upsertScheduleVersion(current, version);
-  return true;
-}
-
 function scheduleDefinitionsEqual(first, second) {
   return JSON.stringify(normalizeScheduleDefinition(first)) === JSON.stringify(normalizeScheduleDefinition(second));
 }
@@ -4277,14 +4284,8 @@ function getRealHoursForMonth(monthDate, locationId = activeLocationId) {
   return total;
 }
 
-function parseSaleHour(value) {
-  const raw = String(value || '').trim();
-  if (!raw) return null;
-  const match = raw.match(/(\d{1,2})(?::|\.|h)?(\d{2})?/i);
-  if (!match) return null;
-  const hour = Number(match[1]);
-  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
-  return hour;
+function parseSaleHour(sale) {
+  return OssSaleClock.saleClock(sale)?.hour ?? null;
 }
 
 function getHourlySalesAnalysis(monthDate = trafficActiveMonth) {
@@ -4300,7 +4301,7 @@ function getHourlySalesAnalysis(monthDate = trafficActiveMonth) {
     .forEach((sale) => {
       const tickets = saleTicketCount(sale);
       const total = Number(sale.total || 0);
-      const hour = parseSaleHour(sale.time);
+      const hour = parseSaleHour(sale);
       if (hour === null) {
         unassignedTickets += tickets;
         unassignedSales += total;
@@ -4497,7 +4498,7 @@ function renderPeakProductInsights(analysis) {
   const peakSource = analysis.criticalRows.length ? analysis.criticalRows : analysis.hourlyRows.slice(0, 10);
   const peakKeys = new Set(peakSource.slice(0, 10).map((item) => `${item.date}-${item.hour}`));
   const peakSales = getLocationSales().filter((sale) => {
-    const hour = parseSaleHour(sale.time);
+    const hour = parseSaleHour(sale);
     return hour !== null
       && sale.date.startsWith(monthInputValue(trafficActiveMonth))
       && peakKeys.has(`${sale.date}-${hour}`);
@@ -4887,6 +4888,9 @@ async function refreshSharedState() {
 }
 
 async function disconnectSharedState(options = {}) {
+  monthlyHoursSession.reset();
+  document.querySelector("#monthlyHoursWarning").close();
+  document.querySelector("#monthlyHoursEditor").close();
   backgroundCoordinator.stop("shared-state");
   backgroundCoordinator.stop("bistro-sync");
   backgroundCoordinator.stop("bistro-status-overview");
@@ -5018,15 +5022,14 @@ function applyMadridScheduleSeed(nextState) {
   if (!nextState.baseSchedules) nextState.baseSchedules = {};
 
   const guillermina = nextState.employees.find((employee) => employee.id === "guillermo");
-  if (guillermina) {
+  if (guillermina && !nextState.profiles.guillermo?.adminFichaSaved) {
     guillermina.label = "Guillermina";
     guillermina.preferredName = "Guillermina";
   }
   nextState.profiles.guillermo = {
     fullName: "Guillermo",
     ...nextState.profiles.guillermo,
-    preferredName: "Guillermina",
-    locationId: "madrid",
+    ...(nextState.profiles.guillermo?.adminFichaSaved ? {} : { preferredName: "Guillermina", locationId: "madrid" }),
   };
 
   const mechi = nextState.employees.find((employee) => employee.id === "mechi");
@@ -5034,8 +5037,9 @@ function applyMadridScheduleSeed(nextState) {
   nextState.profiles.mechi = {
     area: "Pastelería",
     ...nextState.profiles.mechi,
-    preferredName: nextState.profiles.mechi?.preferredName || "Mechi",
-    locationId: "madrid",
+    ...(nextState.profiles.mechi?.adminFichaSaved ? {} : {
+      preferredName: nextState.profiles.mechi?.preferredName || "Mechi", locationId: "madrid",
+    }),
   };
 
   if (!nextState.employees.some((employee) => employee.id === "barista-tarde")) {
@@ -5053,9 +5057,9 @@ function applyMadridScheduleSeed(nextState) {
   }
   nextState.profiles["barista-tarde"] = {
     ...(nextState.profiles["barista-tarde"] || {}),
-    preferredName: "Barista Tarde",
-    area: "Barista",
-    locationId: "madrid",
+    ...(nextState.profiles["barista-tarde"]?.adminFichaSaved ? {} : {
+      preferredName: "Barista Tarde", area: "Barista", locationId: "madrid",
+    }),
   };
   nextState.baseSchedules["barista-tarde"] = normalizeBaseSchedule(
     nextState.baseSchedules["barista-tarde"] || createBlankBaseSchedule()
@@ -5827,9 +5831,9 @@ async function tryAdminPin() {
   const pinInput = document.querySelector("#adminPinInput");
   const pinError = document.querySelector("#pinError");
   const pin = pinInput.value.trim();
-  const correct = state.settings.adminPin || "0000";
+  const correct = state.settings.adminPin;
   const sharedLogin = await connectSharedState('admin');
-  if (sharedLogin.authenticated && (sharedLogin.available || pin === correct)) {
+  if (sharedLogin.authenticated && (sharedLogin.available || (correct && pin === correct))) {
     pinError.hidden = true;
     showLocationStep("admin");
     if (sharedLogin.recoveredTeamMembers) {
@@ -7712,11 +7716,14 @@ function renderContratosPanel() {
 
 function renderAdminFichas() {
   const container = document.querySelector("#fichasGrid");
-  if (!container) return;
+  if (!container || appRole !== "admin") return;
+  container.addEventListener("click", openMonthlyHoursFromFicha);
+
   const today = toDateInput(new Date());
 
   if (activeAdminFichaEditId) {
     const activeForm = container.querySelector(`[data-ficha-form="${activeAdminFichaEditId}"]`);
+    if (activeForm?.dataset.saving || activeForm?.querySelector("[data-contract-pdf]:disabled, [data-contract-preview] button")) return;
     if (activeForm && !activeForm.hidden) {
       adminFichaEditDraft = readFichaForm(activeForm);
       adminBaseScheduleEditDraft = readBaseScheduleForm(activeForm);
@@ -7775,6 +7782,7 @@ function renderAdminFichas() {
         </div>
         <div class="ficha-body" data-ficha-view="${emp.id}"${isEditing ? ' hidden' : ''}>
           ${rows}
+          <button class="mini-button" type="button" data-monthly-hours-employee="${escapeHtml(emp.id)}">Control de horas mensuales</button>
           <div class="ficha-schedule-summary">
             <span class="ficha-label">Grilla base</span>
             <strong>${escapeHtml(getBaseScheduleSummary(emp.id))}</strong>
@@ -7796,11 +7804,16 @@ function renderAdminFichas() {
             <input name="payrollRegistered" type="checkbox"${formProfile.payrollRegistered === true || formProfile.payrollRegistered === 'true' ? ' checked' : ''} />
             <span class="payroll-toggle-ui" data-on="Sí" data-off="No"></span>
           </label>
+          <section class="ficha-schedule-summary">
+            <label>Completar desde contrato PDF <input type="file" data-contract-pdf accept=".pdf,application/pdf"></label>
+            <p data-contract-status role="status">Elegí y revisá los datos antes de guardar la ficha.</p>
+            <div data-contract-preview></div>
+          </section>
           <div class="ficha-edit-grid">
             <label>Nombre completo
               <input name="fullName" type="text" value="${escapeHtml(formProfile.fullName || '')}" />
             </label>
-            <label>Nombre visible en la app
+            <label>Nombre en Grilla
               <input name="preferredName" type="text" value="${escapeHtml(formProfile.preferredName || '')}" placeholder="Si queda vacío se usa el primer nombre legal" />
             </label>
             <label>Teléfono
@@ -7857,6 +7870,7 @@ function renderAdminFichas() {
             <textarea name="adminNotes" rows="3" placeholder="Observaciones, documentación pendiente...">${escapeHtml(formProfile.adminNotes || '')}</textarea>
           </label>
           ${renderBaseScheduleEditor(emp, formSchedule)}
+          <p data-ficha-save-status role="status"></p>
           <div class="ficha-edit-actions">
             <button class="primary-button" type="submit">Guardar cambios</button>
             <button class="ghost-button" type="button" data-cancel-ficha="${emp.id}">Cancelar</button>
@@ -7923,35 +7937,49 @@ function renderAdminFichas() {
       }
     };
     bindBaseScheduleEditor(form);
+    bindContractPdf(form, updateDraft);
     form.addEventListener("input", updateDraft);
     form.addEventListener("change", updateDraft);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const data = readFichaForm(form);
       const employeeId = form.dataset.fichaForm;
       const employee = state.employees.find((item) => item.id === employeeId);
-      if (!employee) return;
-      const previousEmployee = structuredClone(employee);
-      const previousProfile = state.profiles?.[employeeId] ? structuredClone(state.profiles[employeeId]) : null;
-      const previousSchedule = state.baseSchedules?.[employeeId]
-        ? structuredClone(state.baseSchedules[employeeId])
-        : null;
+      if (!employee || form.dataset.saving === "true") return;
+      const profile = readFichaForm(form);
+      if (profile.preferredName === String(getProfile(employeeId).preferredName || "").trim()) delete profile.preferredName;
       const effectiveFrom = toDateInput(new Date());
-      const previousEffectiveSchedule = getEmployeeScheduleForDate(employeeId, effectiveFrom);
       const nextSchedule = readBaseScheduleForm(form);
-      if (!scheduleDefinitionsEqual(previousEffectiveSchedule, nextSchedule)) {
-        saveEmployeeBaseScheduleVersion(employeeId, nextSchedule, effectiveFrom);
-      }
-      applyProfileData(employeeId, data);
-      if (!await persistTeamMemberNow(employeeId)) {
-        Object.assign(employee, previousEmployee);
-        if (previousProfile) state.profiles[employeeId] = previousProfile;
-        else delete state.profiles[employeeId];
-        if (previousSchedule) state.baseSchedules[employeeId] = previousSchedule;
-        else delete state.baseSchedules[employeeId];
-        alert('La ficha no se modificÃ³ porque Netlify no confirmÃ³ el guardado. Los datos permanecen en el formulario para que puedas reintentar.');
+      const currentSchedule = getEmployeeScheduleForDate(employeeId, effectiveFrom);
+      const baseSchedule = scheduleDefinitionsEqual(currentSchedule, nextSchedule) ? null
+        : upsertScheduleVersion(getEmployeeBaseSchedule(employeeId), {
+          effectiveFrom, ...normalizeScheduleDefinition(nextSchedule),
+        });
+      const status = form.querySelector("[data-ficha-save-status]");
+      form.dataset.saving = "true";
+      const controls = [...form.elements].filter((control) => !control.disabled);
+      controls.forEach((control) => { control.disabled = true; });
+      status.textContent = "Guardando ficha…";
+      const result = await sendSharedMutation("/api/team", {
+        action: "update-ficha", employeeId, profile, baseSchedule,
+      }, "No se pudo guardar la ficha.");
+      delete form.dataset.saving;
+      controls.forEach((control) => { control.disabled = false; });
+      if (!result.ok || (!result.local && (!result.payload?.profile || !result.payload?.employee))) {
+        status.textContent = result.error || "El servidor no confirmó el guardado. Podés reintentar.";
         return;
       }
+      if (result.local) {
+        const previous = getProfile(employeeId);
+        const originalLabel = employee.label;
+        applyProfileData(employeeId, { ...profile, adminFichaSaved: true });
+        if (!Object.hasOwn(profile, "preferredName") || profile.preferredName === (previous.preferredName || "")) employee.label = originalLabel;
+      } else {
+        const index = state.employees.findIndex((item) => item.id === employeeId);
+        if (index >= 0) state.employees[index] = result.payload.employee;
+        state.profiles[employeeId] = result.payload.profile;
+        sharedStateEtag = null;
+      }
+      if (baseSchedule) state.baseSchedules[employeeId] = baseSchedule;
       saveState({ shared: false });
       populateSelectors();
       renderEmployeeChoiceButtons();
@@ -8099,6 +8127,65 @@ function syncBaseScheduleRow(row) {
   row.classList.toggle("is-disabled", !enabled);
   row.querySelectorAll('input[type="time"]').forEach((input) => {
     input.disabled = !enabled;
+  });
+}
+
+function bindContractPdf(form, updateDraft) {
+  const input = form.querySelector("[data-contract-pdf]");
+  const status = form.querySelector("[data-contract-status]");
+  const preview = form.querySelector("[data-contract-preview]");
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    if (!file) return;
+    input.value = "";
+    preview.replaceChildren();
+    status.textContent = "Leyendo contrato…";
+    input.disabled = true;
+    try {
+      const fields = Object.entries(await OssContractPdf.read(file));
+      if (!form.isConnected) return;
+      if (!fields.length) {
+        status.textContent = "No encontré campos identificables. Podés completar los datos a mano.";
+        return;
+      }
+      const choices = [];
+      for (const [name, value] of fields) {
+        const field = form.elements.namedItem(name);
+        if (!field || name === "preferredName") continue;
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = field.type === "checkbox" ? !field.checked && value === true : !field.value;
+        const caption = field.labels?.[0]?.textContent.trim() || name;
+        const label = document.createElement("label");
+        const description = name === "locationId" ? getLocation(value).label
+          : typeof value === "boolean" ? (value ? "Sí" : "No") : value;
+        label.append(checkbox, " ", caption.split("\n")[0].trim(), ": ", description);
+        const row = document.createElement("div");
+        row.append(label);
+        preview.append(row);
+        choices.push({ checkbox, field, value });
+      }
+      const apply = document.createElement("button");
+      apply.type = "button";
+      apply.className = "mini-button";
+      apply.textContent = "Usar campos marcados";
+      apply.onclick = () => {
+        for (const { checkbox, field, value } of choices) {
+          if (!checkbox.checked) continue;
+          if (field.type === "checkbox") field.checked = value;
+          else field.value = value;
+        }
+        updateDraft();
+        preview.replaceChildren();
+        status.textContent = "Revisá los datos y pulsá Guardar cambios.";
+      };
+      preview.append(apply);
+      status.textContent = "Elegí los datos que querés incorporar. Los campos completos requieren selección manual.";
+    } catch (error) {
+      status.textContent = error.message || "No se pudo leer el contrato.";
+    } finally {
+      input.disabled = false;
+    }
   });
 }
 
@@ -8825,7 +8912,8 @@ async function syncBistrosoftRange(from, until, silent = true, options = {}) {
 }
 
 async function fetchBistrosoftRange(from, until, options = {}) {
-  const query = new URLSearchParams({ from, until, location: activeLocationId });
+  const locationId = options.locationId || activeLocationId;
+  const query = new URLSearchParams({ from, until, location: locationId });
   if (options.forceItemRetry === true) query.set('forceItems', '1');
   if (options.skipItemEnrichment === true) query.set('skipItems', '1');
   const response = await fetch(`/api/bistrosoft/sales?${query}`, { cache: 'no-store' });
@@ -8834,24 +8922,24 @@ async function fetchBistrosoftRange(from, until, options = {}) {
     throw new Error(payload.error || 'Bistrosoft no respondio correctamente');
   }
 
-  const previousSales = indexBistroSales(getLocationSales());
+  const previousSales = indexBistroSales(getLocationSales(locationId));
   const imported = payload.sales.filter((sale) =>
     sale && typeof sale.date === 'string' && Number.isFinite(Number(sale.total))
-  ).map((sale) => mergeBistroSaleForClient(sale, activeLocationId, previousSales));
+  ).map((sale) => mergeBistroSaleForClient(sale, locationId, previousSales));
   const importedExpenses = (payload.expenses || [])
     .filter((expense) =>
       expense && typeof expense.date === 'string' && Number.isFinite(Number(expense.amount))
     )
-    .map((expense) => applyExpenseCategoryOverride({ ...expense, locationId: activeLocationId }));
+    .map((expense) => applyExpenseCategoryOverride({ ...expense, locationId }));
   state.sales = [
     ...state.sales.filter((sale) =>
-      !(belongsToActiveLocation(sale) && sale._source === 'bistrosoft' && sale.date >= from && sale.date < until)
+      !(normalizeLocationId(sale.locationId) === locationId && sale._source === 'bistrosoft' && sale.date >= from && sale.date < until)
     ),
     ...imported,
   ];
   state.expenses = [
     ...state.expenses.filter((expense) =>
-      !(belongsToActiveLocation(expense) && expense._source === 'bistrosoft' && expense.date >= from && expense.date < until)
+      !(normalizeLocationId(expense.locationId) === locationId && expense._source === 'bistrosoft' && expense.date >= from && expense.date < until)
     ),
     ...importedExpenses,
   ];
@@ -8870,6 +8958,7 @@ async function fetchBistrosoftRange(from, until, options = {}) {
 }
 
 async function syncBistrosoftHistory(silent = false, onlyMissing = false) {
+  const locationId = activeLocationId;
   if (finBistroSync.syncing || !finBistroSync.available) return;
   finBistroSync.syncing = true;
   finBistroSync.error = null;
@@ -8909,12 +8998,12 @@ async function syncBistrosoftHistory(silent = false, onlyMissing = false) {
       const until = toDateInput(new Date(year, month, 1));
       finBistroSync.historyProgress = `Importando ${MONTH_NAMES[month - 1]} ${year} (${index + 1}/${months.length})...`;
       renderFinSyncStatus();
-      const result = await fetchBistrosoftRange(from, until);
+      const result = await fetchBistrosoftRange(from, until, { locationId });
       totalImported += result.count;
       totalExpensesImported += result.expenseCount || 0;
       allPersisted = allPersisted && result.persisted;
 
-      if (!silent) {
+      if (!silent && locationId === activeLocationId) {
         const detailDates = [...new Set(
           getLocationSales()
             .filter((sale) =>
@@ -11402,7 +11491,7 @@ function analysisDate(value) {
 }
 
 function scheduledBaristasForSale(sale) {
-  const hour = parseSaleHour(sale.time);
+  const hour = parseSaleHour(sale);
   if (hour === null || !sale.date) return [];
   return getShiftsForDate(sale.date)
     .filter((shift) => shift.start <= hour && shift.end > hour)
@@ -11422,7 +11511,7 @@ function createAnalysisBaristaResolver() {
   return (sale) => {
     const direct = String(sale?.barista || '').trim();
     if (direct) return [direct];
-    const hour = parseSaleHour(sale?.time);
+    const hour = parseSaleHour(sale);
     if (hour === null || !sale?.date) return [];
     const slotKey = `${sale.date}|${hour}`;
     if (labelsByDateHour.has(slotKey)) return labelsByDateHour.get(slotKey);
@@ -11458,7 +11547,7 @@ function buildAnalysisGroups(sales, type, resolveBaristas = saleBaristaLabels) {
 
   sales.forEach((sale) => {
     const date = analysisDate(sale.date);
-    const hour = parseSaleHour(sale.time);
+    const hour = parseSaleHour(sale);
     if (type === 'hour') {
       const key = hour === null ? 'sin-hora' : String(hour).padStart(2, '0');
       add(key, hour === null ? 'Sin hora' : `${key}:00–${key}:59`, sale);
@@ -11498,13 +11587,14 @@ function getAnalysisFilterSummary(filters) {
     ? weekdays.map((day) => DAY_NAMES[Number(day)]).join(', ')
     : 'Todos los días';
   const baristaLabel = filters.barista === 'all' ? 'Todos los baristas' : filters.barista;
-  return `${formatHumanDate(filters.dateFrom)} al ${formatHumanDate(filters.dateTo)} · ${dayLabel} · ${String(filters.hourFrom).padStart(2, '0')}:00–${String(filters.hourTo).padStart(2, '0')}:59 · ${baristaLabel}`;
+  return `${formatHumanDate(filters.dateFrom)} al ${formatHumanDate(filters.dateTo)} · ${dayLabel} · ${String(filters.hourFrom).padStart(2, '0')}:00–${String(filters.hourTo).padStart(2, '0')}:59 · ${baristaLabel} · ${filters.source === "bistrosoft" ? "Solo Bistrosoft" : "Todas las ventas"}`;
 }
 
-function exportFinAnalysisCsv(filters, groups) {
+function exportFinAnalysisCsv(filters, groups, missingHourNote) {
   const rows = [
     ['ANÁLISIS DE VENTAS', getLocation().label],
     ['Filtros', getAnalysisFilterSummary(filters)],
+    ...(missingHourNote ? [['Cobertura horaria', missingHourNote]] : []),
     [],
     ['Segmento', 'Venta', 'Pedidos', 'Unidades', 'Ticket promedio'],
     ...groups.map((row) => [
@@ -11535,6 +11625,59 @@ function getAnalysisSelectedWeekdays(filters) {
   return legacyValue === 'all' ? [] : [legacyValue].filter((value) => /^[0-6]$/.test(value));
 }
 
+function isAnalysisBistroSale(sale) {
+  return sale?._source === 'bistrosoft' || sale?._isBistrosoft === true;
+}
+
+async function refreshBistroAnalysisPeriod(filters) {
+  if (appRole !== "admin") return;
+  if (finBistroSync.syncing) {
+    alert("Ya hay una sincronización en curso. Volvé a intentar cuando termine.");
+    return;
+  }
+  const range = getBistroAnalysisChunks(filters.dateFrom, filters.dateTo);
+  if (!range.length) {
+    alert("Elegí un rango de fechas válido.");
+    return;
+  }
+  const locationId = activeLocationId;
+  finBistroSync.syncing = true;
+  finBistroSync.error = null;
+  let completed = 0;
+  try {
+    for (const { from, until } of range) {
+      finBistroSync.historyProgress = `Bistrosoft: ${completed + 1}/${range.length} · ${from}`;
+      renderFinSyncStatus();
+      await fetchBistrosoftRange(from, until, { locationId, skipItemEnrichment: true });
+      completed++;
+      saveState({ shared: false });
+    }
+    alert(`Bistrosoft actualizado para ${getLocation(locationId).label}: ${filters.dateFrom} a ${filters.dateTo}.`);
+  } catch (error) {
+    finBistroSync.error = error.message || "No se pudo completar la sincronización.";
+    alert(`Se actualizaron ${completed} de ${range.length} tramos. ${finBistroSync.error}`);
+  } finally {
+    finBistroSync.syncing = false;
+    finBistroSync.historyProgress = null;
+    renderFinSyncStatus();
+    if (document.querySelector("#analysisPrintable")) renderFinAnalysis();
+  }
+}
+
+function getBistroAnalysisChunks(from, to) {
+  if (!isDateKey(from) || !isDateKey(to) || from > to) return [];
+  const end = addCalendarDays(parseDateKey(to), 1);
+  const chunks = [];
+  let cursor = parseDateKey(from);
+  while (cursor < end) {
+    const nextMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+    const next = nextMonth < end ? nextMonth : end;
+    chunks.push({ from: toDateInput(cursor), until: toDateInput(next) });
+    cursor = next;
+  }
+  return chunks;
+}
+
 function renderFinAnalysis() {
   const el = document.querySelector('#finAnalysisContent');
   if (!el) return;
@@ -11549,28 +11692,56 @@ function renderFinAnalysis() {
     hourFrom: '0',
     hourTo: '23',
     barista: 'all',
+    source: 'all',
     metric: 'sales',
   };
   const filters = finAnalysisFilters;
+  const onlyBistrosoft = filters.source === 'bistrosoft';
   const selectedWeekdays = getAnalysisSelectedWeekdays(filters);
   const allLocationSales = getLocationSales();
   const resolveBaristas = createAnalysisBaristaResolver();
   const baristas = getAnalysisBaristaOptions(allLocationSales);
   const weekdayByDate = new Map();
-  const selectedSales = allLocationSales.filter((sale) => {
+  const salesByPeriod = allLocationSales.filter((sale) => {
     if (!sale.date || sale.date < filters.dateFrom || sale.date > filters.dateTo) return false;
     if (!weekdayByDate.has(sale.date)) weekdayByDate.set(sale.date, analysisDate(sale.date).getDay());
     const day = weekdayByDate.get(sale.date);
     if (selectedWeekdays.length && !selectedWeekdays.includes(String(day))) return false;
-    const hour = parseSaleHour(sale.time);
-    if (hour !== null && (hour < Number(filters.hourFrom) || hour > Number(filters.hourTo))) return false;
     if (filters.barista !== 'all' && !resolveBaristas(sale).includes(filters.barista)) return false;
     return true;
   });
-  const totalSales = selectedSales.reduce((sum, sale) => sum + Number(sale.total || 0), 0);
-  const totalTickets = selectedSales.reduce((sum, sale) => sum + saleTicketCount(sale), 0);
-  const ticketSales = selectedSales.reduce((sum, sale) => sum + saleTicketRevenue(sale), 0);
-  const totalProducts = selectedSales.reduce((sum, sale) => sum + (sale.items || []).reduce((itemSum, item) => itemSum + itemQuantity(item), 0), 0);
+  const { matching: selectedSales, unknown } = OssSaleClock.splitByHour(
+    onlyBistrosoft ? salesByPeriod.filter(isAnalysisBistroSale) : salesByPeriod,
+    Number(filters.hourFrom), Number(filters.hourTo), filters.type,
+  );
+  const outsideBistro = onlyBistrosoft
+    ? salesByPeriod.filter((sale) => !isAnalysisBistroSale(sale)) : [];
+  const excludedSourceNote = outsideBistro.length
+    ? `Otros orígenes en el período (excluidos antes del filtro horario): ${outsideBistro.reduce((sum, sale) => sum + saleTicketCount(sale), 0)} pedidos · ${formatEur(outsideBistro.reduce((sum, sale) => sum + Number(sale.total || 0), 0))}.`
+    : '';
+  const missingHourBySource = new Map();
+  unknown.forEach((sale) => {
+    const label = sale._isSummary ? 'Resúmenes sin detalle horario'
+      : isAnalysisBistroSale(sale) ? 'Bistrosoft' : 'Otras ventas';
+    const row = missingHourBySource.get(label) || { sales: 0, tickets: 0 };
+    row.sales += Number(sale.total || 0);
+    row.tickets += saleTicketCount(sale);
+    missingHourBySource.set(label, row);
+  });
+  const fullDayTotal = Number(filters.hourFrom) === 0 && Number(filters.hourTo) === 23;
+  const totalsSales = fullDayTotal ? [...selectedSales, ...unknown] : selectedSales;
+  const missingHourNote = unknown.length
+    ? (fullDayTotal ? 'Incluido en los totales del período, sin asignar a una barra: ' : 'Fuera del cálculo por falta de hora: ') + [...missingHourBySource].map(([label, row]) =>
+        `${label}: ${row.tickets} pedidos · ${formatEur(row.sales)}`).join(' | ')
+    : '';
+  const bistroTotal = totalsSales.filter(isAnalysisBistroSale)
+    .reduce((sum, sale) => sum + Number(sale.total || 0), 0);
+  const manualTotal = totalsSales.filter((sale) => sale._source === 'manual')
+    .reduce((sum, sale) => sum + Number(sale.total || 0), 0);
+  const totalSales = totalsSales.reduce((sum, sale) => sum + Number(sale.total || 0), 0);
+  const totalTickets = totalsSales.reduce((sum, sale) => sum + saleTicketCount(sale), 0);
+  const ticketSales = totalsSales.reduce((sum, sale) => sum + saleTicketRevenue(sale), 0);
+  const totalProducts = totalsSales.reduce((sum, sale) => sum + (sale.items || []).reduce((itemSum, item) => itemSum + itemQuantity(item), 0), 0);
   const metricKey = filters.metric;
   const metricValue = (row) => metricKey === 'tickets' ? row.tickets : metricKey === 'quantity' ? row.quantity : row.sales;
   const metricLabel = metricKey === 'tickets' ? 'Pedidos' : metricKey === 'quantity' ? 'Unidades' : 'Venta';
@@ -11606,6 +11777,7 @@ function renderFinAnalysis() {
       <div class="fin-table-header analysis-heading">
         <div><h3>Análisis de ventas · ${getLocation().label}</h3><p class="form-note">Filtrá la información de Bistrosoft y la grilla para auditar ventas, pedidos, productos y cobertura.</p></div>
         <div class="analysis-export-actions">
+          ${appRole === 'admin' ? '<button type="button" class="ghost-button" id="analysisRefreshBistro">Resincronizar período</button>' : ''}
           <button type="button" class="ghost-button" id="analysisExportCsv">Exportar CSV</button>
           <button type="button" class="ghost-button" id="analysisPrint">Exportar PDF</button>
         </div>
@@ -11633,6 +11805,10 @@ function renderFinAnalysis() {
         <label>Hora desde<input name="hourFrom" type="number" min="0" max="23" value="${filters.hourFrom}"></label>
         <label>Hora hasta<input name="hourTo" type="number" min="0" max="23" value="${filters.hourTo}"></label>
         <label>Barista<select name="barista"><option value="all">Todos</option>${baristas.map((name) => `<option value="${escapeHtml(name)}"${filters.barista === name ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}</select></label>
+        <label>Origen<select name="source">
+          <option value="all"${onlyBistrosoft ? '' : ' selected'}>Todas las ventas</option>
+          <option value="bistrosoft"${onlyBistrosoft ? ' selected' : ''}>Solo Bistrosoft</option>
+        </select></label>
         <label>Medida del gráfico<select name="metric">
           <option value="sales"${filters.metric === 'sales' ? ' selected' : ''}>Dinero</option>
           <option value="tickets"${filters.metric === 'tickets' ? ' selected' : ''}>Pedidos</option>
@@ -11640,17 +11816,20 @@ function renderFinAnalysis() {
         </select></label>
       </form>
       <p class="analysis-filter-summary">${escapeHtml(getAnalysisFilterSummary(filters))}</p>
+      <p class="analysis-source-note"${excludedSourceNote ? '' : ' hidden'}>${escapeHtml(excludedSourceNote)}</p>
       <div class="fin-kpi-grid analysis-kpis">
         <div class="fin-kpi-card"><span>Venta filtrada</span><strong>${formatEur(totalSales)}</strong></div>
         <div class="fin-kpi-card"><span>Pedidos</span><strong>${totalTickets}</strong></div>
         <div class="fin-kpi-card"><span>Ticket promedio</span><strong>${totalTickets ? formatEur(ticketSales / totalTickets) : '—'}</strong></div>
         <div class="fin-kpi-card"><span>Unidades registradas</span><strong>${totalProducts}</strong></div>
       </div>
+      <p class="analysis-source-note">Bistrosoft: ${formatEur(bistroTotal)}${onlyBistrosoft ? '' : ` · Ventas manuales: ${formatEur(manualTotal)} · Otros ingresos: ${formatEur(totalSales - bistroTotal - manualTotal)}`}</p>
       <section class="analysis-chart"><h4>${metricLabel} por segmento</h4>${chart || '<p class="empty-state">No hay datos para los filtros elegidos.</p>'}</section>
       <div class="analysis-table-wrap"><table class="fin-table">
         <thead><tr><th>Segmento</th><th class="fin-cell-num">Venta</th><th class="fin-cell-num">Pedidos</th><th class="fin-cell-num">Unidades</th><th class="fin-cell-num">Ticket prom.</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="5" class="empty-state">Sin resultados.</td></tr>'}</tbody>
       </table></div>
+      <p class="analysis-source-note"${missingHourNote ? '' : ' hidden'}>${escapeHtml(missingHourNote)}</p>
       <p class="analysis-source-note">Barista: se usa el dato de Bistrosoft cuando está disponible; si falta, se atribuye según quién figuraba trabajando en la grilla durante esa hora.</p>
     </section>`;
 
@@ -11699,8 +11878,11 @@ function renderFinAnalysis() {
         ? String(form.get('dateFrom')) : finAnalysisFilters.dateFrom,
       dateTo: /^\d{4}-\d{2}-\d{2}$/.test(String(form.get('dateTo') || ''))
         ? String(form.get('dateTo')) : finAnalysisFilters.dateTo,
+      hourFrom: String(Math.max(0, Math.min(23, Math.trunc(Number(form.get('hourFrom')) || 0)))),
+      hourTo: String(Math.max(0, Math.min(23, Math.trunc(Number(form.get('hourTo') || 23))))),
       weekdays,
     };
+    if (target?.name === 'hourFrom' || target?.name === 'hourTo') target.value = finAnalysisFilters[target.name];
     renderFinAnalysis();
   });
   if (analysisForm && !reuseForm) analysisForm.addEventListener('focusout', (event) => {
@@ -11710,7 +11892,8 @@ function renderFinAnalysis() {
       target.value = finAnalysisFilters[target.name];
     }
   });
-  el.querySelector('#analysisExportCsv')?.addEventListener('click', () => exportFinAnalysisCsv(filters, groups));
+  el.querySelector('#analysisRefreshBistro')?.addEventListener('click', () => refreshBistroAnalysisPeriod(filters));
+  el.querySelector('#analysisExportCsv')?.addEventListener('click', () => exportFinAnalysisCsv(filters, groups, [missingHourNote, excludedSourceNote].filter(Boolean).join(' | ')));
   el.querySelector('#analysisPrint')?.addEventListener('click', printFinAnalysis);
 }
 
@@ -12643,4 +12826,103 @@ function downloadCsv(rows, filename) {
 
 function formatEur(value) {
   return Number(value).toLocaleString('es-ES', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function hoursAlertValue(hours) {
+  return `${Number(hours.toFixed(9)).toLocaleString("es-ES", { maximumFractionDigits: 9 })} h`;
+}
+
+function renderMonthlyHoursWarning(manual = false) {
+  const dialog = document.querySelector("#monthlyHoursWarning");
+  if (appRole !== "admin" || activeAdminTab !== "schedule") {
+    dialog.close();
+    return;
+  }
+  const period = monthInputValue(activeMonth);
+  const scope = `${activeLocationId}:${period}`;
+  const alerts = monthlyHoursSession.evaluate(scope, monthlyHoursAlerts);
+  if (!alerts.length || (!manual && !alerts.some((alert) => !alert.seen)
+      && (!dialog.open || dialog.dataset.scope !== scope))) {
+    dialog.close();
+    return;
+  }
+  dialog.dataset.scope = scope;
+  dialog.querySelector("[data-hours-context]").textContent =
+    `${getLocation().label} · ${MONTH_NAMES[activeMonth.getMonth()]} ${activeMonth.getFullYear()}`;
+  dialog.querySelector("tbody").innerHTML = alerts.map((alert) => `<tr>
+    <th scope="row">${escapeHtml(alert.label)}</th>
+    <td>${hoursAlertValue(alert.permitted)}</td>
+    <td>${hoursAlertValue(alert.assigned)}</td>
+    <td class="monthly-hours-excess">+${hoursAlertValue(alert.excess)}</td>
+  </tr>`).join("");
+  dialog.querySelector("[data-hours-ok]").onclick = () => {
+    monthlyHoursSession.acknowledge(scope, alerts);
+    dialog.close();
+  };
+  if (!dialog.open) {
+    const focused = document.activeElement;
+    dialog.show();
+    if (focused && focused !== document.body && focused.isConnected) focused.focus({ preventScroll: true });
+  }
+}
+
+function openMonthlyHoursFromFicha(event) {
+  const button = event.target.closest("[data-monthly-hours-employee]");
+  if (!button || appRole !== "admin") return;
+  const employeeId = button.dataset.monthlyHoursEmployee;
+  const employee = state.employees.find((item) => item.id === employeeId);
+  if (!employee) return;
+
+  const dialog = document.querySelector("#monthlyHoursEditor");
+  const form = dialog.querySelector("form");
+  const { month, enabled, contract, extra, total } = form.elements;
+  const status = form.querySelector("[data-hours-error]");
+  const updateTotal = () => {
+    const sum = contract.valueAsNumber + extra.valueAsNumber;
+    total.value = Number.isFinite(sum) && contract.validity.valid && extra.validity.valid
+      ? hoursAlertValue(sum) : "—";
+  };
+  function loadPeriod() {
+    if (!month.validity.valid) return;
+    const limit = OssAlerts.limitFor(state.monthlyHoursLimits, employeeId, month.value);
+    enabled.checked = limit.enabled;
+    contract.value = limit.contract;
+    extra.value = limit.extra;
+    status.textContent = "";
+    updateTotal();
+  }
+  month.value = monthInputValue(activeMonth);
+  form.querySelector("[data-hours-employee]").textContent = employee.label;
+  month.onchange = loadPeriod;
+  form.oninput = updateTotal;
+  form.querySelector("[data-hours-cancel]").onclick = () => dialog.close();
+  form.onsubmit = async (submitEvent) => {
+    submitEvent.preventDefault();
+    if (appRole !== "admin") return;
+    const body = {
+      employeeId, month: month.value, enabled: enabled.checked,
+      contract: contract.valueAsNumber, extra: extra.valueAsNumber,
+    };
+    if (!Number.isFinite(body.contract + body.extra)) return;
+    const controls = [...form.querySelectorAll("input, button")];
+    controls.forEach((control) => { control.disabled = true; });
+    dialog.oncancel = (cancelEvent) => cancelEvent.preventDefault();
+    status.textContent = "Guardando…";
+    const result = await sendSharedMutation("/api/monthly-hours-limit", body, "No se pudo guardar el límite.");
+    controls.forEach((control) => { control.disabled = false; });
+    dialog.oncancel = null;
+    if (!result.ok) {
+      status.textContent = result.error;
+      return;
+    }
+    const history = state.monthlyHoursLimits ||= {};
+    const record = result.payload?.record || { enabled: body.enabled, contract: body.contract, extra: body.extra };
+    history[employeeId] = { ...history[employeeId], [body.month]: record };
+    if (!result.local) sharedStateEtag = null;
+    saveState({ shared: false });
+    dialog.close();
+    if (activeAdminTab === "schedule") renderLegend();
+  };
+  loadPeriod();
+  dialog.showModal();
 }

@@ -434,7 +434,7 @@ const DEFAULT_SETTINGS = {
   storeLng: "",
   geoRadius: 120,
   lateTolerance: 5,
-  adminPin: "0000",
+  adminPin: "",
   palomaLeaveDate: "2026-07-01",
   holidaySeedVersion: HOLIDAY_SEED_VERSION,
   holidays: DEFAULT_HOLIDAYS_2026,
@@ -5831,9 +5831,9 @@ async function tryAdminPin() {
   const pinInput = document.querySelector("#adminPinInput");
   const pinError = document.querySelector("#pinError");
   const pin = pinInput.value.trim();
-  const correct = state.settings.adminPin || "0000";
+  const correct = state.settings.adminPin;
   const sharedLogin = await connectSharedState('admin');
-  if (sharedLogin.authenticated && (sharedLogin.available || pin === correct)) {
+  if (sharedLogin.authenticated && (sharedLogin.available || (correct && pin === correct))) {
     pinError.hidden = true;
     showLocationStep("admin");
     if (sharedLogin.recoveredTeamMembers) {
@@ -8912,7 +8912,8 @@ async function syncBistrosoftRange(from, until, silent = true, options = {}) {
 }
 
 async function fetchBistrosoftRange(from, until, options = {}) {
-  const query = new URLSearchParams({ from, until, location: activeLocationId });
+  const locationId = options.locationId || activeLocationId;
+  const query = new URLSearchParams({ from, until, location: locationId });
   if (options.forceItemRetry === true) query.set('forceItems', '1');
   if (options.skipItemEnrichment === true) query.set('skipItems', '1');
   const response = await fetch(`/api/bistrosoft/sales?${query}`, { cache: 'no-store' });
@@ -8921,24 +8922,24 @@ async function fetchBistrosoftRange(from, until, options = {}) {
     throw new Error(payload.error || 'Bistrosoft no respondio correctamente');
   }
 
-  const previousSales = indexBistroSales(getLocationSales());
+  const previousSales = indexBistroSales(getLocationSales(locationId));
   const imported = payload.sales.filter((sale) =>
     sale && typeof sale.date === 'string' && Number.isFinite(Number(sale.total))
-  ).map((sale) => mergeBistroSaleForClient(sale, activeLocationId, previousSales));
+  ).map((sale) => mergeBistroSaleForClient(sale, locationId, previousSales));
   const importedExpenses = (payload.expenses || [])
     .filter((expense) =>
       expense && typeof expense.date === 'string' && Number.isFinite(Number(expense.amount))
     )
-    .map((expense) => applyExpenseCategoryOverride({ ...expense, locationId: activeLocationId }));
+    .map((expense) => applyExpenseCategoryOverride({ ...expense, locationId }));
   state.sales = [
     ...state.sales.filter((sale) =>
-      !(belongsToActiveLocation(sale) && sale._source === 'bistrosoft' && sale.date >= from && sale.date < until)
+      !(normalizeLocationId(sale.locationId) === locationId && sale._source === 'bistrosoft' && sale.date >= from && sale.date < until)
     ),
     ...imported,
   ];
   state.expenses = [
     ...state.expenses.filter((expense) =>
-      !(belongsToActiveLocation(expense) && expense._source === 'bistrosoft' && expense.date >= from && expense.date < until)
+      !(normalizeLocationId(expense.locationId) === locationId && expense._source === 'bistrosoft' && expense.date >= from && expense.date < until)
     ),
     ...importedExpenses,
   ];
@@ -8957,6 +8958,7 @@ async function fetchBistrosoftRange(from, until, options = {}) {
 }
 
 async function syncBistrosoftHistory(silent = false, onlyMissing = false) {
+  const locationId = activeLocationId;
   if (finBistroSync.syncing || !finBistroSync.available) return;
   finBistroSync.syncing = true;
   finBistroSync.error = null;
@@ -8996,12 +8998,12 @@ async function syncBistrosoftHistory(silent = false, onlyMissing = false) {
       const until = toDateInput(new Date(year, month, 1));
       finBistroSync.historyProgress = `Importando ${MONTH_NAMES[month - 1]} ${year} (${index + 1}/${months.length})...`;
       renderFinSyncStatus();
-      const result = await fetchBistrosoftRange(from, until);
+      const result = await fetchBistrosoftRange(from, until, { locationId });
       totalImported += result.count;
       totalExpensesImported += result.expenseCount || 0;
       allPersisted = allPersisted && result.persisted;
 
-      if (!silent) {
+      if (!silent && locationId === activeLocationId) {
         const detailDates = [...new Set(
           getLocationSales()
             .filter((sale) =>
@@ -11585,7 +11587,7 @@ function getAnalysisFilterSummary(filters) {
     ? weekdays.map((day) => DAY_NAMES[Number(day)]).join(', ')
     : 'Todos los días';
   const baristaLabel = filters.barista === 'all' ? 'Todos los baristas' : filters.barista;
-  return `${formatHumanDate(filters.dateFrom)} al ${formatHumanDate(filters.dateTo)} · ${dayLabel} · ${String(filters.hourFrom).padStart(2, '0')}:00–${String(filters.hourTo).padStart(2, '0')}:59 · ${baristaLabel}`;
+  return `${formatHumanDate(filters.dateFrom)} al ${formatHumanDate(filters.dateTo)} · ${dayLabel} · ${String(filters.hourFrom).padStart(2, '0')}:00–${String(filters.hourTo).padStart(2, '0')}:59 · ${baristaLabel} · ${filters.source === "bistrosoft" ? "Solo Bistrosoft" : "Todas las ventas"}`;
 }
 
 function exportFinAnalysisCsv(filters, groups, missingHourNote) {
@@ -11623,6 +11625,59 @@ function getAnalysisSelectedWeekdays(filters) {
   return legacyValue === 'all' ? [] : [legacyValue].filter((value) => /^[0-6]$/.test(value));
 }
 
+function isAnalysisBistroSale(sale) {
+  return sale?._source === 'bistrosoft' || sale?._isBistrosoft === true;
+}
+
+async function refreshBistroAnalysisPeriod(filters) {
+  if (appRole !== "admin") return;
+  if (finBistroSync.syncing) {
+    alert("Ya hay una sincronización en curso. Volvé a intentar cuando termine.");
+    return;
+  }
+  const range = getBistroAnalysisChunks(filters.dateFrom, filters.dateTo);
+  if (!range.length) {
+    alert("Elegí un rango de fechas válido.");
+    return;
+  }
+  const locationId = activeLocationId;
+  finBistroSync.syncing = true;
+  finBistroSync.error = null;
+  let completed = 0;
+  try {
+    for (const { from, until } of range) {
+      finBistroSync.historyProgress = `Bistrosoft: ${completed + 1}/${range.length} · ${from}`;
+      renderFinSyncStatus();
+      await fetchBistrosoftRange(from, until, { locationId, skipItemEnrichment: true });
+      completed++;
+      saveState({ shared: false });
+    }
+    alert(`Bistrosoft actualizado para ${getLocation(locationId).label}: ${filters.dateFrom} a ${filters.dateTo}.`);
+  } catch (error) {
+    finBistroSync.error = error.message || "No se pudo completar la sincronización.";
+    alert(`Se actualizaron ${completed} de ${range.length} tramos. ${finBistroSync.error}`);
+  } finally {
+    finBistroSync.syncing = false;
+    finBistroSync.historyProgress = null;
+    renderFinSyncStatus();
+    if (document.querySelector("#analysisPrintable")) renderFinAnalysis();
+  }
+}
+
+function getBistroAnalysisChunks(from, to) {
+  if (!isDateKey(from) || !isDateKey(to) || from > to) return [];
+  const end = addCalendarDays(parseDateKey(to), 1);
+  const chunks = [];
+  let cursor = parseDateKey(from);
+  while (cursor < end) {
+    const nextMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+    const next = nextMonth < end ? nextMonth : end;
+    chunks.push({ from: toDateInput(cursor), until: toDateInput(next) });
+    cursor = next;
+  }
+  return chunks;
+}
+
 function renderFinAnalysis() {
   const el = document.querySelector('#finAnalysisContent');
   if (!el) return;
@@ -11637,9 +11692,11 @@ function renderFinAnalysis() {
     hourFrom: '0',
     hourTo: '23',
     barista: 'all',
+    source: 'all',
     metric: 'sales',
   };
   const filters = finAnalysisFilters;
+  const onlyBistrosoft = filters.source === 'bistrosoft';
   const selectedWeekdays = getAnalysisSelectedWeekdays(filters);
   const allLocationSales = getLocationSales();
   const resolveBaristas = createAnalysisBaristaResolver();
@@ -11654,25 +11711,37 @@ function renderFinAnalysis() {
     return true;
   });
   const { matching: selectedSales, unknown } = OssSaleClock.splitByHour(
-    salesByPeriod, Number(filters.hourFrom), Number(filters.hourTo), filters.type,
+    onlyBistrosoft ? salesByPeriod.filter(isAnalysisBistroSale) : salesByPeriod,
+    Number(filters.hourFrom), Number(filters.hourTo), filters.type,
   );
+  const outsideBistro = onlyBistrosoft
+    ? salesByPeriod.filter((sale) => !isAnalysisBistroSale(sale)) : [];
+  const excludedSourceNote = outsideBistro.length
+    ? `Otros orígenes en el período (excluidos antes del filtro horario): ${outsideBistro.reduce((sum, sale) => sum + saleTicketCount(sale), 0)} pedidos · ${formatEur(outsideBistro.reduce((sum, sale) => sum + Number(sale.total || 0), 0))}.`
+    : '';
   const missingHourBySource = new Map();
   unknown.forEach((sale) => {
     const label = sale._isSummary ? 'Resúmenes sin detalle horario'
-      : sale._source === 'bistrosoft' ? 'Bistrosoft' : 'Otras ventas';
+      : isAnalysisBistroSale(sale) ? 'Bistrosoft' : 'Otras ventas';
     const row = missingHourBySource.get(label) || { sales: 0, tickets: 0 };
     row.sales += Number(sale.total || 0);
     row.tickets += saleTicketCount(sale);
     missingHourBySource.set(label, row);
   });
+  const fullDayTotal = Number(filters.hourFrom) === 0 && Number(filters.hourTo) === 23;
+  const totalsSales = fullDayTotal ? [...selectedSales, ...unknown] : selectedSales;
   const missingHourNote = unknown.length
-    ? 'Fuera del cálculo por falta de hora: ' + [...missingHourBySource].map(([label, row]) =>
+    ? (fullDayTotal ? 'Incluido en los totales del período, sin asignar a una barra: ' : 'Fuera del cálculo por falta de hora: ') + [...missingHourBySource].map(([label, row]) =>
         `${label}: ${row.tickets} pedidos · ${formatEur(row.sales)}`).join(' | ')
     : '';
-  const totalSales = selectedSales.reduce((sum, sale) => sum + Number(sale.total || 0), 0);
-  const totalTickets = selectedSales.reduce((sum, sale) => sum + saleTicketCount(sale), 0);
-  const ticketSales = selectedSales.reduce((sum, sale) => sum + saleTicketRevenue(sale), 0);
-  const totalProducts = selectedSales.reduce((sum, sale) => sum + (sale.items || []).reduce((itemSum, item) => itemSum + itemQuantity(item), 0), 0);
+  const bistroTotal = totalsSales.filter(isAnalysisBistroSale)
+    .reduce((sum, sale) => sum + Number(sale.total || 0), 0);
+  const manualTotal = totalsSales.filter((sale) => sale._source === 'manual')
+    .reduce((sum, sale) => sum + Number(sale.total || 0), 0);
+  const totalSales = totalsSales.reduce((sum, sale) => sum + Number(sale.total || 0), 0);
+  const totalTickets = totalsSales.reduce((sum, sale) => sum + saleTicketCount(sale), 0);
+  const ticketSales = totalsSales.reduce((sum, sale) => sum + saleTicketRevenue(sale), 0);
+  const totalProducts = totalsSales.reduce((sum, sale) => sum + (sale.items || []).reduce((itemSum, item) => itemSum + itemQuantity(item), 0), 0);
   const metricKey = filters.metric;
   const metricValue = (row) => metricKey === 'tickets' ? row.tickets : metricKey === 'quantity' ? row.quantity : row.sales;
   const metricLabel = metricKey === 'tickets' ? 'Pedidos' : metricKey === 'quantity' ? 'Unidades' : 'Venta';
@@ -11708,6 +11777,7 @@ function renderFinAnalysis() {
       <div class="fin-table-header analysis-heading">
         <div><h3>Análisis de ventas · ${getLocation().label}</h3><p class="form-note">Filtrá la información de Bistrosoft y la grilla para auditar ventas, pedidos, productos y cobertura.</p></div>
         <div class="analysis-export-actions">
+          ${appRole === 'admin' ? '<button type="button" class="ghost-button" id="analysisRefreshBistro">Resincronizar período</button>' : ''}
           <button type="button" class="ghost-button" id="analysisExportCsv">Exportar CSV</button>
           <button type="button" class="ghost-button" id="analysisPrint">Exportar PDF</button>
         </div>
@@ -11735,6 +11805,10 @@ function renderFinAnalysis() {
         <label>Hora desde<input name="hourFrom" type="number" min="0" max="23" value="${filters.hourFrom}"></label>
         <label>Hora hasta<input name="hourTo" type="number" min="0" max="23" value="${filters.hourTo}"></label>
         <label>Barista<select name="barista"><option value="all">Todos</option>${baristas.map((name) => `<option value="${escapeHtml(name)}"${filters.barista === name ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}</select></label>
+        <label>Origen<select name="source">
+          <option value="all"${onlyBistrosoft ? '' : ' selected'}>Todas las ventas</option>
+          <option value="bistrosoft"${onlyBistrosoft ? ' selected' : ''}>Solo Bistrosoft</option>
+        </select></label>
         <label>Medida del gráfico<select name="metric">
           <option value="sales"${filters.metric === 'sales' ? ' selected' : ''}>Dinero</option>
           <option value="tickets"${filters.metric === 'tickets' ? ' selected' : ''}>Pedidos</option>
@@ -11742,12 +11816,14 @@ function renderFinAnalysis() {
         </select></label>
       </form>
       <p class="analysis-filter-summary">${escapeHtml(getAnalysisFilterSummary(filters))}</p>
+      <p class="analysis-source-note"${excludedSourceNote ? '' : ' hidden'}>${escapeHtml(excludedSourceNote)}</p>
       <div class="fin-kpi-grid analysis-kpis">
         <div class="fin-kpi-card"><span>Venta filtrada</span><strong>${formatEur(totalSales)}</strong></div>
         <div class="fin-kpi-card"><span>Pedidos</span><strong>${totalTickets}</strong></div>
         <div class="fin-kpi-card"><span>Ticket promedio</span><strong>${totalTickets ? formatEur(ticketSales / totalTickets) : '—'}</strong></div>
         <div class="fin-kpi-card"><span>Unidades registradas</span><strong>${totalProducts}</strong></div>
       </div>
+      <p class="analysis-source-note">Bistrosoft: ${formatEur(bistroTotal)}${onlyBistrosoft ? '' : ` · Ventas manuales: ${formatEur(manualTotal)} · Otros ingresos: ${formatEur(totalSales - bistroTotal - manualTotal)}`}</p>
       <section class="analysis-chart"><h4>${metricLabel} por segmento</h4>${chart || '<p class="empty-state">No hay datos para los filtros elegidos.</p>'}</section>
       <div class="analysis-table-wrap"><table class="fin-table">
         <thead><tr><th>Segmento</th><th class="fin-cell-num">Venta</th><th class="fin-cell-num">Pedidos</th><th class="fin-cell-num">Unidades</th><th class="fin-cell-num">Ticket prom.</th></tr></thead>
@@ -11802,8 +11878,11 @@ function renderFinAnalysis() {
         ? String(form.get('dateFrom')) : finAnalysisFilters.dateFrom,
       dateTo: /^\d{4}-\d{2}-\d{2}$/.test(String(form.get('dateTo') || ''))
         ? String(form.get('dateTo')) : finAnalysisFilters.dateTo,
+      hourFrom: String(Math.max(0, Math.min(23, Math.trunc(Number(form.get('hourFrom')) || 0)))),
+      hourTo: String(Math.max(0, Math.min(23, Math.trunc(Number(form.get('hourTo') || 23))))),
       weekdays,
     };
+    if (target?.name === 'hourFrom' || target?.name === 'hourTo') target.value = finAnalysisFilters[target.name];
     renderFinAnalysis();
   });
   if (analysisForm && !reuseForm) analysisForm.addEventListener('focusout', (event) => {
@@ -11813,7 +11892,8 @@ function renderFinAnalysis() {
       target.value = finAnalysisFilters[target.name];
     }
   });
-  el.querySelector('#analysisExportCsv')?.addEventListener('click', () => exportFinAnalysisCsv(filters, groups, missingHourNote));
+  el.querySelector('#analysisRefreshBistro')?.addEventListener('click', () => refreshBistroAnalysisPeriod(filters));
+  el.querySelector('#analysisExportCsv')?.addEventListener('click', () => exportFinAnalysisCsv(filters, groups, [missingHourNote, excludedSourceNote].filter(Boolean).join(' | ')));
   el.querySelector('#analysisPrint')?.addEventListener('click', printFinAnalysis);
 }
 

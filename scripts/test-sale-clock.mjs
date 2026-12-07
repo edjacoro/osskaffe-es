@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import "../app-sale-clock.js";
-import { mergeBistroSaleDetail } from "../netlify/functions/_shared.mjs";
+import { mergeBistroSaleDetail, selectBistroSalesForRange, fullBistroSalesMonths } from "../netlify/functions/_shared.mjs";
 const { saleClock, splitByHour } = OssSaleClock;
 const known = { time: "09:32", total: 2 };
 const midnight = { time: 0 };
@@ -23,3 +23,14 @@ assert.deepEqual(splitByHour([known, unknown], 8, 20, "product"),
 assert.equal(mergeBistroSaleDetail(unknown, known).time, "09:32");
 assert.equal(mergeBistroSaleDetail(recovered, known).time, "14:37:59");
 console.log("Horas reales, registros sin hora y sincronización comprobados.");
+
+const monthFrom = "2026-11-01";
+const monthUntil = "2026-12-01";
+const entry = { id: "t1", date: "2026-11-30", time: "16:30", locationId: "barcelona" };
+const repeated = { ...entry, time: "" };
+const outside = { ...entry, date: "2026-12-01" };
+const otherDay = { ...entry, date: "2026-11-15" };
+assert.deepEqual(selectBistroSalesForRange([entry, repeated, outside, otherDay], monthFrom, monthUntil)
+  .map(sale => [sale.date, sale.time]), [["2026-11-30", "16:30"], ["2026-11-15", "16:30"]]);
+assert.deepEqual(fullBistroSalesMonths("2026-10-29", "2026-12-03"), ["2026-11"]);
+assert.deepEqual(fullBistroSalesMonths("2026-11-30", "2026-12-01"), []);

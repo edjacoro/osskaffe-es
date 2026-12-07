@@ -553,7 +553,9 @@ export async function getBistroSales(
     cookies = result.cookies;
     if (result.data.responseCode !== 0) throw new Error("Bistrosoft no pudo entregar las ventas.");
     totalCount = Number(result.data.totalCount || 0);
-    for (const sale of result.data.sales || []) {
+    const pageSales = result.data.sales || [];
+    if (!pageSales.length && sales.length < totalCount) throw new Error("Bistrosoft devolvió una página vacía antes de completar las ventas.");
+    for (const sale of pageSales) {
       const stableId = sale.uuid || `${sale.shopCode}-${sale.id}`;
       sales.push({
         id: `bistro-${id}-${stableId}`,
@@ -874,9 +876,29 @@ function collectExpenseCategoryOverrides(expenses = [], overrides = {}, location
   return next;
 }
 
+export function selectBistroSalesForRange(sales, from, until) {
+  const unique = new Map();
+  for (const sale of sales) {
+    if (!(sale.date >= from && sale.date < until)) continue;
+    const key = `${sale.date}|${sale.bistroId || sale.id}`;
+    unique.set(key, unique.has(key) ? mergeBistroSaleDetail(sale, unique.get(key), sale.locationId) : sale);
+  }
+  return [...unique.values()];
+}
+
+export function fullBistroSalesMonths(from, until) {
+  return monthsInRange(from, until).filter((month) => {
+    const start = `${month}-01`;
+    const end = new Date(`${start}T00:00:00Z`);
+    end.setUTCMonth(end.getUTCMonth() + 1);
+    return start >= from && isoDate(end) <= until;
+  });
+}
+
 export async function mergeBistroSales(sales, from, until, locationId = DEFAULT_LOCATION_ID) {
   const id = normalizeLocationId(locationId);
-  const months = monthsInRange(from, until);
+  const months = fullBistroSalesMonths(from, until);
+  const scopedSales = selectBistroSalesForRange(sales, from, until);
   return updateState((current) => {
     const allLocationSync = current?.bistroSyncedMonthsByLocation || {};
     const currentLocationSync = allLocationSync[id] || {};
@@ -890,7 +912,7 @@ export async function mergeBistroSales(sales, from, until, locationId = DEFAULT_
         .filter((sale) => normalizeLocationId(sale.locationId) === id)
         .map((sale) => [String(sale.bistroId || sale.id), sale]),
     );
-    const mergedSales = sales.map((sale) =>
+    const mergedSales = scopedSales.map((sale) =>
       mergeBistroSaleDetail(sale, previousDetails.get(String(sale.bistroId || sale.id)), id)
     );
     return {
