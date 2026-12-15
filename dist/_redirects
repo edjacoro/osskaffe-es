@@ -1,3 +1,4 @@
+/api/pastry-recipe /.netlify/functions/pastry-recipe 200
 /api/monthly-hours-limit /.netlify/functions/monthly-hours-limit 200
 /api/auth/admin         /.netlify/functions/auth-admin      200
 /api/auth/employee      /.netlify/functions/auth-employee   200

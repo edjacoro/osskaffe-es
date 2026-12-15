@@ -1413,9 +1413,130 @@ function renderPastryProcedure(procedure) {
     </article>`;
 }
 
+function getPastryRecipes() {
+  const saved = state.pastryRecipes || {};
+  const defaults = new Set(PASTRY_RECIPES.map((recipe) => recipe.id));
+  return [...PASTRY_RECIPES.map((recipe) => saved[recipe.id] || recipe),
+    ...Object.values(saved).filter((recipe) => !defaults.has(recipe.id))];
+}
+
+function openPastryEditor(recipe = null) {
+  if (appRole !== "admin" || document.querySelector("#pastryEditor")) return;
+  const dialog = document.createElement("dialog");
+  dialog.id = "pastryEditor";
+  dialog.className = "pastry-editor";
+  dialog.setAttribute("aria-labelledby", "pastryEditorTitle");
+  dialog.innerHTML = `
+    <form>
+      <h2 id="pastryEditorTitle">${recipe ? "Editar receta" : "Nueva receta"}</h2>
+      <label>Nombre<input name="name" required maxlength="120" value="${escapeHtml(recipe?.name || "")}"></label>
+      <label>Rinde por preparación<input name="yieldLabel" required maxlength="160" value="${escapeHtml(recipe?.yieldLabel || "")}"></label>
+      <label>Nota de la receta<textarea name="sourceNote" maxlength="800" rows="2">${escapeHtml(recipe?.sourceNote || "")}</textarea></label>
+      <h3>Ingredientes para 1 preparación</h3>
+      <div data-pastry-edit-list="ingredient"></div>
+      <button type="button" class="mini-button" data-add-row="ingredient">+ Ingrediente</button>
+      <h3>Procedimiento</h3>
+      <div data-pastry-edit-list="procedure"></div>
+      <button type="button" class="mini-button" data-add-row="procedure">+ Etapa</button>
+      <p data-pastry-editor-status role="status"></p>
+      <footer><button type="submit" class="primary-button">Guardar receta</button>
+      <button type="button" class="ghost-button" data-pastry-editor-close>Cancelar</button></footer>
+    </form>`;
+  const form = dialog.querySelector("form");
+  const status = form.querySelector("[data-pastry-editor-status]");
+  const text = (value) => escapeHtml(String(value ?? ""));
+  function addRow(kind, item = {}) {
+    const row = document.createElement("fieldset");
+    row.className = "pastry-editor-row";
+    const ingredient = kind === "ingredient";
+    row.innerHTML = ingredient ? `
+      <legend>Ingrediente</legend>
+      <div class="pastry-editor-fields">
+        <label>Nombre<input data-value="name" required maxlength="120" value="${text(item.name)}"></label>
+        <label>Grupo (opcional)<input data-value="group" maxlength="80" value="${text(item.group)}"></label>
+        <label>Cantidad<input data-value="quantity" required type="number" min="0" step="any" value="${text(item.quantity)}"></label>
+        <label>Máximo (opcional)<input data-value="quantityMax" type="number" min="0" step="any" value="${text(item.quantityMax)}"></label>
+        <label>Unidad<input data-value="unit" required maxlength="30" placeholder="g, ml, u" value="${text(item.unit)}"></label>
+        <label><input data-value="asNeeded" type="checkbox" ${item.asNeeded ? "checked" : ""}> A gusto</label>
+      </div>` : `
+      <legend>Etapa</legend>
+      <label>Título<input data-value="title" required maxlength="100" value="${text(item.title || "Procedimiento")}"></label>
+      <label>Nota (opcional)<textarea data-value="note" maxlength="800" rows="2">${text(item.note)}</textarea></label>
+      <label>Pasos (uno por línea)<textarea data-value="steps" required rows="4">${text(item.steps?.join("\n"))}</textarea></label>`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "mini-button";
+    remove.textContent = ingredient ? "Quitar ingrediente" : "Quitar etapa";
+    remove.addEventListener("click", () => row.remove());
+    row.append(remove);
+    if (ingredient) {
+      const checkbox = row.querySelector('[data-value="asNeeded"]');
+      const sync = () => row.querySelectorAll('[data-value="quantity"], [data-value="quantityMax"], [data-value="unit"]')
+        .forEach((input) => { input.disabled = checkbox.checked; });
+      checkbox.addEventListener("change", sync);
+      sync();
+    }
+    form.querySelector(`[data-pastry-edit-list="${kind}"]`).append(row);
+  }
+  (recipe?.ingredients || [{}]).forEach((item) => addRow("ingredient", item));
+  (recipe?.procedures || [{}]).forEach((item) => addRow("procedure", item));
+  form.querySelectorAll("[data-add-row]").forEach((button) => button.onclick = () => addRow(button.dataset.addRow));
+  form.querySelector("[data-pastry-editor-close]").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  const id = recipe?.id || `recipe-${crypto.randomUUID()}`;
+  const expectedVersion = recipe?.version || null;
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (appRole !== "admin") return;
+    const rows = (kind) => Array.from(form.querySelectorAll(`[data-pastry-edit-list="${kind}"] fieldset`),
+      (row) => Object.fromEntries(Array.from(row.querySelectorAll("[data-value]"), (input) =>
+        [input.dataset.value, input.type === "checkbox" ? input.checked : input.value.trim()])));
+    const fields = Object.fromEntries(new FormData(form));
+    const next = {
+      id, ...fields,
+      ingredients: rows("ingredient").map((item) => ({
+        ...item, quantity: item.asNeeded ? 0 : Number(item.quantity),
+        quantityMax: item.asNeeded || item.quantityMax === "" ? null : Number(item.quantityMax),
+      })),
+      procedures: rows("procedure").map((section) => ({
+        ...section, steps: section.steps.split(/\r?\n/).map((step) => step.trim()).filter(Boolean),
+      })),
+    };
+    if (!next.name.trim() || !next.yieldLabel.trim() || !next.ingredients.length
+      || !next.procedures.length || next.procedures.some((section) => !section.steps.length)
+      || next.ingredients.some((item) => !item.asNeeded && item.quantityMax !== null && item.quantityMax < item.quantity)) {
+      status.textContent = "Revisá el nombre, el rendimiento, los ingredientes, las cantidades y los pasos.";
+      return;
+    }
+    const version = crypto.randomUUID();
+    const controls = Array.from(form.elements).filter((item) => !item.disabled && item.tagName !== "FIELDSET");
+    controls.forEach((item) => { item.disabled = true; });
+    const preventClose = (cancel) => cancel.preventDefault();
+    dialog.addEventListener("cancel", preventClose);
+    status.textContent = "Guardando receta…";
+    const result = await sendSharedMutation("/api/pastry-recipe", { recipe: next, expectedVersion, version }, "No se pudo guardar la receta.");
+    dialog.removeEventListener("cancel", preventClose);
+    controls.forEach((item) => { item.disabled = false; });
+    if (!result.ok || (!result.local && !result.payload?.recipe)) {
+      status.textContent = result.error || "El servidor no confirmó el guardado.";
+      return;
+    }
+    (state.pastryRecipes ||= {})[id] = result.payload?.recipe || { ...next, version };
+    if (!result.local) sharedStateEtag = null;
+    saveState({ shared: false });
+    activePastryRecipeId = id;
+    dialog.close();
+    renderPasteleria();
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function renderPastryContainer(container) {
   if (!container) return;
-  const recipe = PASTRY_RECIPES.find((entry) => entry.id === activePastryRecipeId) || PASTRY_RECIPES[0];
+  const recipes = getPastryRecipes();
+  const recipe = recipes.find((entry) => entry.id === activePastryRecipeId) || recipes[0];
   const multiplier = pastryRecipeQuantities[recipe.id] ?? 1;
   container.innerHTML = `
     <div class="pastry-page-heading">
@@ -1425,8 +1546,12 @@ function renderPastryContainer(container) {
         <p>Elegí una receta e indicá cuántas preparaciones vas a hacer. La materia prima se calcula en el momento.</p>
       </div>
     </div>
+    <div class="pastry-actions">
+      <button type="button" class="ghost-button" data-pastry-print>Imprimir recetario completo · PDF</button>
+      ${appRole === "admin" ? '<button type="button" class="ghost-button" data-pastry-edit>Editar receta</button><button type="button" class="primary-button" data-pastry-new>Nueva receta</button>' : ""}
+    </div>
     <div class="pastry-recipe-tabs" role="tablist" aria-label="Recetas de pastelería">
-      ${PASTRY_RECIPES.map((entry) => `
+      ${recipes.map((entry) => `
         <button class="pastry-recipe-tab${entry.id === recipe.id ? " is-active" : ""}" type="button"
           data-pastry-recipe="${entry.id}" role="tab" aria-selected="${entry.id === recipe.id}">
           ${escapeHtml(entry.name)}
@@ -1465,6 +1590,55 @@ function renderPastryContainer(container) {
     </article>`;
 }
 
+function printPastryRecipes() {
+  if (!canAccessPastry()) return;
+  const printable = window.open("", "_blank");
+  if (!printable) {
+    alert("Permití las ventanas emergentes para abrir el recetario.");
+    return;
+  }
+  const recipes = getPastryRecipes();
+  const pages = recipes.map((recipe, index) => `
+    <article class="recipe">
+      <header><p>ÖSS KAFFE · RECETARIO DE PASTELERÍA · ${index + 1} / ${recipes.length}</p>
+      <h1>${escapeHtml(recipe.name)}</h1>
+      <p><strong>1 preparación</strong> · Rinde: ${escapeHtml(recipe.yieldLabel)}</p></header>
+      ${recipe.sourceNote ? `<p class="note">${escapeHtml(recipe.sourceNote)}</p>` : ""}
+      <div class="recipe-layout">
+        <section><h2>Ingredientes</h2><table><tbody>${renderPastryIngredientRows(recipe, 1)}</tbody></table></section>
+        <section><h2>Procedimiento</h2>${recipe.procedures.map(renderPastryProcedure).join("")}</section>
+      </div>
+    </article>`).join("");
+  printable.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8">
+    <title>Recetario ÖSS Kaffe · 1 preparación</title>
+    <style>
+      @page { size: A4; margin: 13mm; }
+      body { font: 11pt/1.36 system-ui, sans-serif; color: #192c33; max-width: 185mm; margin: 0 auto; }
+      .toolbar { padding: 12px 0; }
+      .recipe { break-after: page; }
+      .recipe:last-child { break-after: auto; }
+      header { border-bottom: 2px solid #416877; margin-bottom: 10px; }
+      header p:first-child { color: #416877; font-size: 9pt; font-weight: 700; letter-spacing: .05em; }
+      h1 { font-size: 24pt; margin: 4px 0; }
+      h2 { font-size: 12pt; margin: 0 0 8px; }
+      h4 { font-size: 10pt; margin: 0 0 5px; }
+      .note, .pastry-procedure-note { font-size: 9pt; color: #416877; }
+      .recipe-layout { display: grid; grid-template-columns: 38% 1fr; gap: 5mm; align-items: start; }
+      table { border-collapse: collapse; width: 100%; font-size: 9pt; }
+      th, td { border-bottom: 1px solid #d4e6ec; padding: 3px 0; text-align: left; }
+      td:nth-child(2) { text-align: right; padding-left: 4px; }
+      td[data-pastry-total] { display: none; }
+      ol { padding-left: 18px; margin: 0 0 10px; }
+      li { margin-bottom: 4px; }
+      @media print { .toolbar { display: none; } body { font-size: 10pt; } }
+    </style></head><body><div class="toolbar"><button type="button">Imprimir o guardar como PDF</button></div>
+    ${pages}</body></html>`);
+  printable.document.close();
+  printable.document.querySelector("button").onclick = () => printable.print();
+  printable.focus();
+  printable.print();
+}
+
 function renderPasteleria() {
   updatePastryAccessVisibility();
   const adminContainer = document.querySelector("#pastryContent");
@@ -1476,7 +1650,7 @@ function renderPasteleria() {
 }
 
 function updatePastryCalculation(container, recipeId, value) {
-  const recipe = PASTRY_RECIPES.find((entry) => entry.id === recipeId);
+  const recipe = getPastryRecipes().find((entry) => entry.id === recipeId);
   if (!container || !recipe) return;
   const multiplier = Number.isFinite(value) && value >= 0 ? value : 0;
   pastryRecipeQuantities[recipeId] = multiplier;
@@ -1491,6 +1665,15 @@ function bindPastryEvents(container) {
   if (!container || container.dataset.pastryBound === "true") return;
   container.dataset.pastryBound = "true";
   container.addEventListener("click", (event) => {
+    if (event.target.closest("[data-pastry-new]")) return openPastryEditor();
+    if (event.target.closest("[data-pastry-edit]")) {
+      const id = container.querySelector("[data-pastry-card]")?.dataset.pastryCard;
+      return openPastryEditor(getPastryRecipes().find((recipe) => recipe.id === id));
+    }
+    if (event.target.closest("[data-pastry-print]")) {
+      printPastryRecipes();
+      return;
+    }
     const button = event.target.closest("[data-pastry-recipe]");
     if (!button) return;
     activePastryRecipeId = button.dataset.pastryRecipe;
@@ -1505,7 +1688,7 @@ function bindPastryEvents(container) {
 
 function setActiveTab(tab) {
   if (tab === "pastry" && appRole !== "admin") return;
-  if (appRole === "visitor" && !["schedule", "finanzas", "reports"].includes(tab)) tab = "schedule";
+  if (appRole === "visitor") return;
   if (tab === 'punch' || tab === 'changes') {
     setActiveFichasTab(tab);
     tab = 'fichas';
@@ -1557,7 +1740,86 @@ function renderActiveAdminPanel(tab = activeAdminTab) {
   else if (tab === "settings") renderHolidays();
 }
 
+const EXPENSE_RECEIPTS_KEY = "oss-expense-receipts-v1";
+let expenseReceipts;
+let unconfirmedExpenseIds = new Set();
+let pendingExpenseDraft = null;
+let expenseVerificationPending = false;
+
+function getExpenseReceipts() {
+  if (!expenseReceipts) {
+    try { expenseReceipts = JSON.parse(localStorage.getItem(EXPENSE_RECEIPTS_KEY)) || {}; }
+    catch (_) { expenseReceipts = {}; }
+  }
+  return expenseReceipts;
+}
+
+function saveExpenseReceipts() {
+  try { localStorage.setItem(EXPENSE_RECEIPTS_KEY, JSON.stringify(getExpenseReceipts())); }
+  catch (_) { /* La copia en memoria sigue disponible. */ }
+}
+
+function protectConfirmedExpenses(nextState) {
+  const receipts = getExpenseReceipts();
+  nextState.expenses = [...(nextState.expenses || [])];
+  const present = new Set(nextState.expenses.map((expense) => expense.id));
+  const missing = new Set();
+  let receiptsChanged = false;
+  for (const [id, receipt] of Object.entries(receipts)) {
+    if (nextState.expenseDeletionTombstones?.[id] ||
+        (present.has(id) && Date.now() - receipt.checkedAt > 7 * 86400000)) {
+      delete receipts[id];
+      receiptsChanged = true;
+    } else if (!present.has(id)) {
+      nextState.expenses.push(receipt.expense);
+      missing.add(id);
+    }
+  }
+  if (receiptsChanged) saveExpenseReceipts();
+  unconfirmedExpenseIds = missing;
+  expenseVerificationPending = false;
+}
+
+function renderExpenseRecoveryWarning() {
+  const warning = document.querySelector("#expenseRecoveryWarning");
+  const visible = appRole === "admin" && unconfirmedExpenseIds.size > 0;
+  warning.hidden = !visible;
+  if (!visible) return;
+  const details = [...unconfirmedExpenseIds].map((id) => {
+    const expense = getExpenseReceipts()[id].expense;
+    return `${getLocation(expense.locationId).label} · ${expense.date} · ${formatEur(expense.amount)}`;
+  }).join(" | ");
+  warning.querySelector("span").textContent =
+    `Netlify dejó de mostrar ${unconfirmedExpenseIds.size} gasto(s) confirmado(s). Conservamos la copia en este navegador. ${details}`;
+  const button = warning.querySelector("button");
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      for (const id of [...unconfirmedExpenseIds]) {
+        const receipt = getExpenseReceipts()[id];
+        if (!receipt) continue;
+        const result = await persistExpenseMutation({ action: "upsert", expense: receipt.expense, expectedUpdatedAt: null });
+        if (!result.ok) { alert(result.error || "Netlify no confirmó la recuperación."); break; }
+        state.expenses = state.expenses.map((expense) => expense.id === id ? result.payload.expense : expense);
+        unconfirmedExpenseIds.delete(id);
+      }
+      saveState({ shared: false });
+      render();
+    } finally { button.disabled = false; }
+  };
+}
+
+function renderVisitorDaily() {
+  const daily = state.visitorDaily;
+  const panel = document.querySelector("#visitorDailyApp");
+  panel.querySelector("[data-visitor-date]").textContent = daily?.date ? formatHumanDate(daily.date) : "";
+  panel.querySelector("[data-visitor-total]").textContent =
+    daily && Number.isFinite(daily.total) ? formatEur(daily.total) : "No disponible";
+}
+
 function render() {
+  if (appRole === "visitor") return renderVisitorDaily();
+  renderExpenseRecoveryWarning();
   const year = activeMonth.getFullYear();
   const month = activeMonth.getMonth();
   els.monthTitle.textContent = `Grilla ${getLocation().label} · ${MONTH_NAMES[month]} ${year}`;
@@ -4661,7 +4923,7 @@ async function flushSharedState() {
       method: 'PUT',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ state, baseRevision: sharedStateRevision, mutationId }),
+      body: JSON.stringify({ state: unconfirmedExpenseIds.size ? { ...state, expenses: state.expenses.filter((expense) => !unconfirmedExpenseIds.has(expense.id)) } : state, baseRevision: sharedStateRevision, mutationId }),
     }));
     if (response.status === 403 && appRole === 'employee') {
       sharedStatePending = false;
@@ -4751,6 +5013,11 @@ async function connectSharedState(role, employeeId = null, authData = {}) {
     sharedStateRevision = Math.max(0, Number(payload.revision || payload.state?._meta?.revision || 0));
     sharedStateEtag = stateResponse.headers.get('etag') || null;
 
+    if (role === "visit" && payload.state?.visitorDaily) {
+      state = { visitorDaily: payload.state.visitorDaily };
+      return { available: true, authenticated: true };
+    }
+    if (role === "visit") throw new Error("No se pudo abrir la facturación diaria.");
     if (payload.state) {
       const localSnapshot = state;
       const serverState = seedDefaultHolidays(mergeState(DEFAULT_STATE, payload.state));
@@ -4785,6 +5052,7 @@ async function connectSharedState(role, employeeId = null, authData = {}) {
           );
         }
       });
+      if (role === "admin") protectConfirmedExpenses(serverState);
       state = serverState;
       invalidateDerivedData();
       let recoveredTeamMembers = 0;
@@ -4855,7 +5123,7 @@ async function refreshSharedState() {
     const response = await fetch('/api/state', {
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: sharedStateEtag ? { 'If-None-Match': sharedStateEtag } : {},
+      headers: sharedStateEtag && !expenseVerificationPending ? { 'If-None-Match': sharedStateEtag } : {},
     });
     if (response.status === 304) return;
     if (response.status === 403 && appRole === 'employee') {
@@ -4873,7 +5141,13 @@ async function refreshSharedState() {
     if (incomingRevision < sharedStateRevision) return;
 
     suppressSharedStateSave = true;
+    if (appRole === "visitor") {
+      state = { visitorDaily: payload.state.visitorDaily };
+      renderVisitorDaily();
+      return;
+    }
     state = seedDefaultHolidays(mergeState(DEFAULT_STATE, payload.state));
+    if (appRole === "admin") protectConfirmedExpenses(state);
     sharedStateRevision = incomingRevision;
     sharedStateEtag = response.headers.get('etag') || sharedStateEtag;
     invalidateDerivedData();
@@ -5707,6 +5981,10 @@ function showLocationStep(role) {
 }
 
 function chooseLocation(locationId) {
+  if (pendingLocationRole === "visitor" && locationId !== "barcelona") {
+    alert("PROXIMAMENTE");
+    return;
+  }
   activeLocationId = normalizeLocationId(locationId);
   if (pendingLocationRole === "employee") {
     pendingEmployeeLocationId = activeLocationId;
@@ -5824,7 +6102,7 @@ async function submitVisitLogin() {
     errorElement.hidden = false;
     return;
   }
-  showLocationStep("visitor");
+  setVisitMode();
 }
 
 async function tryAdminPin() {
@@ -5909,30 +6187,24 @@ async function enterEmployeeMode(employeeId) {
   }
 }
 
-function setVisitMode(locationId = DEFAULT_LOCATION_ID) {
-  activeLocationId = normalizeLocationId(locationId);
+function setVisitMode() {
+  activeLocationId = "barcelona";
   appRole = "visitor";
   activeEmployeeId = null;
   document.body.classList.remove("admin-mode", "employee-mode");
   document.body.classList.add("visit-mode");
-  updatePastryAccessVisibility();
   document.querySelector("#role-screen").hidden = true;
   document.querySelector("#employee-app").hidden = true;
-  document.querySelector(".app-shell").hidden = false;
-  document.querySelector("#adminExit").textContent = "Salir";
-  updateAdminStoreSwitch();
-  if (!adminInited) {
-    adminInited = true;
-    init();
-  } else {
-    populateSelectors();
-    hydrateSettingsForm();
-    render();
-  }
-  activeFinTab = 'monthly';
-  setActiveFinTab('monthly');
-  setActiveTab("schedule");
-  updateMobileNavigationContext();
+  document.querySelector(".app-shell").hidden = true;
+  renderExpenseRecoveryWarning();
+  const panel = document.querySelector("#visitorDailyApp");
+  panel.hidden = false;
+  panel.querySelector("[data-visitor-exit]").onclick = () => exitToRoleScreen();
+  const status = panel.querySelector("[data-visitor-status]");
+  status.textContent = "";
+  panel.querySelector("[data-visitor-madrid]").onclick = () => { status.textContent = "PROXIMAMENTE"; };
+  renderVisitorDaily();
+  backgroundCoordinator.start("shared-state", refreshSharedState, 15000);
 }
 
 async function exitToRoleScreen(options = {}) {
@@ -5955,6 +6227,8 @@ async function exitToRoleScreen(options = {}) {
   document.querySelector("#pinError").hidden = true;
   document.querySelector("#visitPasswordInput").value = "";
   document.querySelector("#employeePasswordInput").value = "";
+  document.querySelector("#visitorDailyApp").hidden = true;
+  renderExpenseRecoveryWarning();
   document.querySelector("#role-screen").hidden = false;
 }
 
@@ -8479,6 +8753,10 @@ function initFinanzas() {
     finExpensePinnedViewport = { scrollTop: 0, scrollHeight: 0, anchorId: null, anchorOffset: 0 };
     renderFinExpenses();
   };
+  document.querySelector('#finExpenseSearch').addEventListener('input', () => {
+    finExpensePinnedViewport = { scrollTop: 0, scrollHeight: 0, anchorId: null, anchorOffset: 0 };
+    renderFinExpenses();
+  });
   document.querySelector('#finExpenseCategorySummary').addEventListener('click', handleExpenseCategoryFilter);
   document.querySelector('#finExpenseShowAll').addEventListener('click', () => {
     finExpenseSelectedCategories = null;
@@ -9588,11 +9866,27 @@ function updateExpenseDateHint() {
 }
 
 async function persistExpenseMutation(body) {
-  return sendSharedMutation(
+  const result = await sendSharedMutation(
     '/api/expense-record',
     body,
     'No se pudo guardar el gasto en Netlify.',
   );
+  if (!result.ok || result.local) return result;
+  if (body.action === 'upsert') {
+    const expense = result.payload?.expense;
+    if (expense?.id !== body.expense.id || !result.payload?.persistedAt) {
+      return { ok: false, error: 'Netlify no confirmó el gasto. Volvé a intentar con los datos del formulario.' };
+    }
+    getExpenseReceipts()[expense.id] = { expense, checkedAt: Date.now() };
+    expenseVerificationPending = true;
+    unconfirmedExpenseIds.delete(expense.id);
+  } else if (body.action === 'delete') {
+    delete getExpenseReceipts()[body.expenseId];
+    unconfirmedExpenseIds.delete(body.expenseId);
+  }
+  saveExpenseReceipts();
+  sharedStateEtag = null;
+  return result;
 }
 
 function expensePersistenceMessage(result, fallback) {
@@ -9648,6 +9942,10 @@ async function deleteExpenseRecord(expenseId, confirmationMessage = '¿Borrar es
   return true;
 }
 
+function normalizeExpenseSearch(value) {
+  return String(value).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
 function renderFinExpenses() {
   const previousList = document.querySelector('#finExpenseList');
   const viewport = finExpensePinnedViewport || captureExpenseListViewport(previousList);
@@ -9666,11 +9964,22 @@ function renderFinExpenses() {
     const categoryId = Object.hasOwn(categoryCounts, expense.category) ? expense.category : 'otros';
     categoryCounts[categoryId] += 1;
   });
-  const visibleExpenses = finExpenseSelectedCategories === null
+  const search = document.querySelector("#finExpenseSearch").value.trim();
+  const categoryExpenses = finExpenseSelectedCategories === null
     ? expenses
     : expenses.filter((expense) => finExpenseSelectedCategories.has(
         Object.hasOwn(categoryCounts, expense.category) ? expense.category : 'otros'
       ));
+
+  const terms = normalizeExpenseSearch(search).split(/\s+/).filter(Boolean);
+  const visibleExpenses = terms.length ? categoryExpenses.filter((expense) => {
+    const fields = [
+      expense.supplier, expense.description, expense.date, formatNumericDate(expense.date),
+      getExpenseCategoryLabel(expense.category), expense.amount, formatEur(Number(expense.amount || 0)),
+    ];
+    const searchable = normalizeExpenseSearch(fields.join(" "));
+    return terms.every((term) => searchable.includes(term));
+  }) : categoryExpenses;
 
   document.querySelector('#finExpListTitle').textContent =
     `Gastos de ${MONTH_NAMES[finActiveMonth.getMonth()]} ${finActiveMonth.getFullYear()}`;
@@ -9689,7 +9998,9 @@ function renderFinExpenses() {
     </button>`;
   }).join('');
   document.querySelector('#finExpenseShowAll').setAttribute('aria-pressed', String(finExpenseSelectedCategories === null));
-  document.querySelector('#finExpenseFilterStatus').textContent = finExpenseSelectedCategories === null
+  document.querySelector('#finExpenseFilterStatus').textContent = terms.length
+    ? `${visibleExpenses.length} de ${expenses.length} gastos · ${formatEur(visibleExpenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0))} en los resultados.`
+    : finExpenseSelectedCategories === null
     ? 'Tocá una categoría para verla sola; tocá otras para sumarlas.'
     : `Mostrando ${visibleExpenses.length} de ${expenses.length} gastos · ${formatEur(
         visibleExpenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0)
@@ -9698,7 +10009,7 @@ function renderFinExpenses() {
   const list = document.querySelector('#finExpenseList');
   if (!visibleExpenses.length) {
     list.innerHTML = `<div class="empty-state">${expenses.length
-      ? 'No hay gastos de las categorías seleccionadas en este mes.'
+      ? (terms.length ? 'No encontramos gastos que coincidan con la búsqueda.' : 'No hay gastos de las categorías seleccionadas en este mes.')
       : 'No hay gastos registrados en este mes.'}</div>`;
     restoreExpenseListViewport(list, { scrollTop: 0, scrollHeight: 0, anchorId: null, anchorOffset: 0 });
     finExpensePinnedViewport = null;
@@ -10604,14 +10915,19 @@ async function handleExpenseForm(event) {
         return;
       }
     }
+    const draftKey = JSON.stringify(expData);
+    if (!existingExpense && pendingExpenseDraft?.key !== draftKey) {
+      pendingExpenseDraft = { key: draftKey, id: createId(), createdAt: new Date().toISOString() };
+    }
     const expense = existingExpense
       ? { ...existingExpense, ...expData }
-      : { id: createId(), ...expData, createdAt: new Date().toISOString() };
+      : { id: pendingExpenseDraft.id, ...expData, createdAt: pendingExpenseDraft.createdAt };
     const result = await persistExpenseMutation({
       action: 'upsert', expense,
       ...(existingExpense ? { expectedUpdatedAt: existingExpense.updatedAt || null } : {}),
     });
     if (!result.ok) throw new Error(result.error || 'Netlify no confirmó el gasto.');
+    pendingExpenseDraft = null;
     const persistedExpense = result.payload?.expense || expense;
     const existingIndex = state.expenses.findIndex((item) => item.id === persistedExpense.id);
     if (existingIndex >= 0) state.expenses[existingIndex] = persistedExpense;
@@ -10628,7 +10944,9 @@ async function handleExpenseForm(event) {
       result.local ? 'warning' : 'success',
     );
   } catch (error) {
-    setExpensePersistenceStatus(error.message || 'No se pudo guardar el gasto en Netlify.', 'error');
+    const message = error.message || 'No se pudo guardar el gasto en Netlify.';
+    setExpensePersistenceStatus(message, 'error');
+    alert(message + ' Los datos quedan en el formulario.');
   } finally {
     submitButton.disabled = false;
   }
@@ -11550,7 +11868,7 @@ function buildAnalysisGroups(sales, type, resolveBaristas = saleBaristaLabels) {
     const hour = parseSaleHour(sale);
     if (type === 'hour') {
       const key = hour === null ? 'sin-hora' : String(hour).padStart(2, '0');
-      add(key, hour === null ? 'Sin hora' : `${key}:00–${key}:59`, sale);
+      add(key, hour === null ? 'Sin hora registrada' : `${key}:00–${key}:59`, sale);
     } else if (type === 'day') {
       add(sale.date, formatHumanDate(sale.date), sale);
     } else if (type === 'weekday') {
@@ -11721,7 +12039,8 @@ function renderFinAnalysis() {
     : '';
   const missingHourBySource = new Map();
   unknown.forEach((sale) => {
-    const label = sale._isSummary ? 'Resúmenes sin detalle horario'
+    const label = sale._source === 'manual' ? 'Ventas manuales'
+      : sale._isSummary ? 'Resúmenes sin detalle horario'
       : isAnalysisBistroSale(sale) ? 'Bistrosoft' : 'Otras ventas';
     const row = missingHourBySource.get(label) || { sales: 0, tickets: 0 };
     row.sales += Number(sale.total || 0);
@@ -11731,7 +12050,7 @@ function renderFinAnalysis() {
   const fullDayTotal = Number(filters.hourFrom) === 0 && Number(filters.hourTo) === 23;
   const totalsSales = fullDayTotal ? [...selectedSales, ...unknown] : selectedSales;
   const missingHourNote = unknown.length
-    ? (fullDayTotal ? 'Incluido en los totales del período, sin asignar a una barra: ' : 'Fuera del cálculo por falta de hora: ') + [...missingHourBySource].map(([label, row]) =>
+    ? (fullDayTotal ? 'Incluido en los totales del período, sin asignar a ninguna franja: ' : 'Fuera del cálculo por falta de hora: ') + [...missingHourBySource].map(([label, row]) =>
         `${label}: ${row.tickets} pedidos · ${formatEur(row.sales)}`).join(' | ')
     : '';
   const bistroTotal = totalsSales.filter(isAnalysisBistroSale)
@@ -11747,8 +12066,11 @@ function renderFinAnalysis() {
   const metricLabel = metricKey === 'tickets' ? 'Pedidos' : metricKey === 'quantity' ? 'Unidades' : 'Venta';
   const groups = buildAnalysisGroups(selectedSales, filters.type, resolveBaristas)
     .sort((a, b) => metricValue(b) - metricValue(a));
-  const maxValue = Math.max(1, ...groups.map(metricValue));
-  const rows = groups.map((row) => `
+  const unassignedGroup = filters.type === 'hour' && unknown.length
+    ? buildAnalysisGroups(unknown, 'hour', resolveBaristas)[0] : null;
+  const displayedGroups = unassignedGroup ? [...groups, unassignedGroup] : groups;
+  const maxValue = Math.max(1, ...displayedGroups.map(metricValue));
+  const rows = displayedGroups.map((row) => `
     <tr>
       <td>${escapeHtml(row.label)}</td>
       <td class="fin-cell-num">${formatEur(row.sales)}</td>
@@ -11756,7 +12078,9 @@ function renderFinAnalysis() {
       <td class="fin-cell-num">${row.quantity || '—'}</td>
       <td class="fin-cell-num">${row.tickets ? formatEur(row.ticketSales / row.tickets) : '—'}</td>
     </tr>`).join('');
-  const chart = groups.slice(0, 20).map((row) => {
+  const chartGroups = groups.slice(0, 20);
+  if (unassignedGroup) chartGroups.push(unassignedGroup);
+  const chart = chartGroups.map((row) => {
     const value = metricValue(row);
     const shown = metricKey === 'sales' ? formatEur(value) : String(value);
     return `<div class="analysis-bar-row">
@@ -11893,7 +12217,7 @@ function renderFinAnalysis() {
     }
   });
   el.querySelector('#analysisRefreshBistro')?.addEventListener('click', () => refreshBistroAnalysisPeriod(filters));
-  el.querySelector('#analysisExportCsv')?.addEventListener('click', () => exportFinAnalysisCsv(filters, groups, [missingHourNote, excludedSourceNote].filter(Boolean).join(' | ')));
+  el.querySelector('#analysisExportCsv')?.addEventListener('click', () => exportFinAnalysisCsv(filters, displayedGroups, [missingHourNote, excludedSourceNote].filter(Boolean).join(' | ')));
   el.querySelector('#analysisPrint')?.addEventListener('click', printFinAnalysis);
 }
 

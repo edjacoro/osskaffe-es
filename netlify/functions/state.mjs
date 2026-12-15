@@ -33,6 +33,7 @@ export default async (request) => {
       return response({ ok: false, error: "Este empleado fue dado de baja." }, 403);
     }
     const revision = revisionOf(state);
+    if (session.role === "visitor") return response({ ok: true, revision, state: visitorState(state) });
     const etag = revisionEtag(revision);
     if (request.headers.get("if-none-match") === etag) {
       return new Response(null, {
@@ -45,9 +46,7 @@ export default async (request) => {
       revision,
       state: session.role === "admin"
         ? state
-        : session.role === "visitor"
-          ? visitorState(state)
-          : employeeState(state, session.employeeId),
+        : employeeState(state, session.employeeId),
     }, 200, { ETag: etag, "X-State-Revision": String(revision) });
   }
 

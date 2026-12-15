@@ -254,27 +254,18 @@ export function employeeState(fullState, employeeId) {
   };
 }
 
-export function visitorState(fullState) {
-  if (!fullState) return null;
-  const {
-    adminPin: _adminPin,
-    adminEmail: _adminEmail,
-    storeLat: _storeLat,
-    storeLng: _storeLng,
-    geoRadius: _geoRadius,
-    lateTolerance: _lateTolerance,
-    ...visitorSettings
-  } = fullState.settings || {};
-  return {
-    ...fullState,
-    monthlyHoursLimits: undefined,
-    punches: [],
-    changes: fullState.changes || [],
-    trafficData: [],
-    profiles: {},
-    contracts: {},
-    settings: visitorSettings,
-  };
+export function visitorState(fullState, now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(now);
+  const part = (type) => parts.find((item) => item.type === type).value;
+  const date = `${part("year")}-${part("month")}-${part("day")}`;
+  const total = (fullState?.sales || []).reduce((sum, sale) => {
+    if (sale.locationId !== "barcelona" || sale.date !== date) return sum;
+    const amount = Number(sale.total);
+    return Number.isFinite(amount) ? sum + amount : sum;
+  }, 0);
+  return { visitorDaily: { locationId: "barcelona", date, total: Math.round(total * 100) / 100 } };
 }
 
 function mergeRecordsById(submitted = [], current = []) {
@@ -1013,7 +1004,7 @@ function mergePersistedBistroExpenses(currentExpenses = [], submittedExpenses = 
 }
 
 export function mergeAdminState(current, submitted) {
-  if (!current || typeof current !== "object") return { ...submitted, monthlyHoursLimits: undefined };
+  if (!current || typeof current !== "object") return { ...submitted, monthlyHoursLimits: undefined, pastryRecipes: undefined };
   const salesDeletionTombstones = {
     ...(submitted.salesDeletionTombstones || {}),
     ...(current.salesDeletionTombstones || {}),
@@ -1056,6 +1047,7 @@ export function mergeAdminState(current, submitted) {
     baseSchedules: { ...(submitted.baseSchedules || {}), ...(current.baseSchedules || {}) },
     contracts: { ...(submitted.contracts || {}), ...(current.contracts || {}) },
     monthlyHoursLimits: current.monthlyHoursLimits,
+    pastryRecipes: current.pastryRecipes,
     contractHistory: current.contractHistory || submitted.contractHistory || null,
     // Las solicitudes se guardan por /api/changes; una copia global antigua no puede reordenarlas ni resucitarlas.
     changes: current.changes || [],

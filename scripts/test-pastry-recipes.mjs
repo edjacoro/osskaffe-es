@@ -72,8 +72,8 @@ assert.equal(formatPastryQuantity(2.5, "g"), "2,5 g");
 const updateSource = source.match(/(function updatePastryCalculation\([\s\S]*?\n})\n\nfunction bindPastryEvents/);
 assert.ok(updateSource, "No se encontró el cálculo de materia prima.");
 const quantities = {};
-const updatePastryCalculation = Function("PASTRY_RECIPES", "pastryRecipeQuantities", "formatPastryQuantity",
-  `"use strict"; return (${updateSource[1]});`)(recipes, quantities, formatPastryQuantity);
+const updatePastryCalculation = Function("getPastryRecipes", "pastryRecipeQuantities", "formatPastryQuantity",
+  `"use strict"; return (${updateSource[1]});`)(() => recipes, quantities, formatPastryQuantity);
 const eggCell = { dataset: { quantity: "180", quantityMax: "200", unit: "g", asNeeded: "false" }, textContent: "" };
 updatePastryCalculation({ querySelectorAll: () => [eggCell] }, cardamom.id, 2);
 assert.equal(eggCell.textContent, "360–400 g");

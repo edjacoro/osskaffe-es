@@ -14,7 +14,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=53" />
+    <link rel="stylesheet" href="styles.css?v=55" />
     <!-- SheetJS para leer archivos Excel (.xlsx) -->
     <script src="xlsx.full.min.js"></script>
   </head>
@@ -387,6 +387,17 @@
     </div>
 
     <!-- ===== APP ADMIN ===== -->
+    <section id="visitorDailyApp" class="visitor-daily" aria-labelledby="visitorDailyTitle" hidden>
+      <header><strong>ÖSS KAFFE</strong><button class="ghost-button" type="button" data-visitor-exit>Salir</button></header>
+      <h1 id="visitorDailyTitle">Barcelona</h1>
+      <p>Facturación diaria · <span data-visitor-date></span></p>
+      <strong class="visitor-daily-total" data-visitor-total aria-live="polite"></strong>
+      <div><button class="ghost-button" type="button" data-visitor-madrid>Madrid</button>
+        <strong data-visitor-status role="status"></strong></div>
+    </section>
+    <aside id="expenseRecoveryWarning" class="expense-recovery-warning" role="alert" hidden>
+      <span></span> <button class="mini-button" type="button">Recuperar gastos</button>
+    </aside>
     <div class="app-shell" hidden>
       <aside class="sidebar">
         <div class="brand">
@@ -1036,6 +1047,8 @@
                     <button class="ghost-button compact-button" id="finExpensePdf" type="button">PDF mensual</button>
                   </div>
                 </div>
+                <label for="finExpenseSearch">Buscar en los gastos del mes</label>
+                <input id="finExpenseSearch" type="search" placeholder="Proveedor, descripción, categoría, fecha o importe" autocomplete="off" />
                 <small class="fin-expense-filter-status" id="finExpenseFilterStatus" aria-live="polite"></small>
                 <div id="finExpenseList" class="event-list fin-expense-list"></div>
               </div>
@@ -1318,7 +1331,7 @@
     <script src="app-insights.js?v=2"></script>
     <script src="app-contract-pdf.js?v=1"></script>
     <script src="app-sale-clock.js?v=1"></script>
-    <script src="app.js?v=97"></script>
+    <script src="app.js?v=102"></script>
     <script src="install-app.js?v=1"></script>
   </body>
 </html>

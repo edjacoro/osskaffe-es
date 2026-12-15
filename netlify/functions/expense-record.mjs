@@ -82,6 +82,7 @@ function sameManualExpense(saved, input) {
   return !!saved && saved.date === input.date
     && Number(saved.amount) === Number(input.amount)
     && saved.category === input.category
+    && saved.paymentMethod === (input.isDiferido ? "tc" : cleanText(input.paymentMethod || "efectivo", 30))
     && saved.supplier === cleanText(input.supplier, 120)
     && saved.description === cleanText(input.description, 240)
     && saved.isDiferido === (input.isDiferido === true)
@@ -101,9 +102,10 @@ export function applyExpenseRecordMutation(current, body = {}) {
     const index = expenses.findIndex((expense) => String(expense?.id || "") === id);
     const existing = index >= 0 ? expenses[index] : {};
     const expense = cleanManualExpense(incoming, existing);
+    if (tombstones[id]) invalid("Este gasto fue borrado. Ingresá un gasto nuevo si corresponde.");
+    if (index >= 0 && sameManualExpense(existing, expense)) return state;
     if (index >= 0 && Object.hasOwn(body, "expectedUpdatedAt")
       && String(existing.updatedAt || "") !== String(body.expectedUpdatedAt || "")) {
-      if (sameManualExpense(existing, expense)) return state;
       const error = new Error("Este gasto cambió en otra sesión. Actualizá la página antes de editarlo de nuevo.");
       error.status = 409;
       throw error;
