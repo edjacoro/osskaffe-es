@@ -81,12 +81,47 @@ function cleanChange(current, input = {}, session = {}) {
   };
 }
 
+function endOfChange(change) {
+  const end = change.endDate || change.dateEnd || change.dateTo || change.until;
+  return validDateKey(end) ? end : change.date;
+}
+
+function assertAssignmentAvailable(changes, change) {
+  const employeeId = change.action === "extra" ? change.employeeId
+    : change.action === "replace" ? change.replacementEmployeeId : "";
+  if (!employeeId) return;
+  const onVacation = changes.some((existing) => existing.employeeId === employeeId
+    && existing.status === "approved" && normalizedText(existing.reason) === "vacaciones"
+    && existing.date <= endOfChange(change) && endOfChange(existing) >= change.date);
+  if (onVacation) {
+    throw Object.assign(new Error("La persona está de vacaciones en las fechas seleccionadas."), { status: 409 });
+  }
+}
+
+function assertOriginalShiftUnchanged(changes, original) {
+  if (!original) return;
+  const { employeeId, date, signature } = original;
+  if (!validId(employeeId) || !validDateKey(date) || typeof signature !== "string") {
+    throw new Error("Referencia de turno invalida.");
+  }
+  const current = changes.filter((change) => change.status === "approved"
+    && change.date <= date && endOfChange(change) >= date
+    && (change.employeeId === employeeId || change.replacementEmployeeId === employeeId))
+    .map((change) => change.id).sort().join("|");
+  if (signature !== current) {
+    throw Object.assign(new Error("Otra sesión cambió los turnos de esta persona ese día. Cerrá el editor y volvé a abrir el turno actualizado."), { status: 409 });
+  }
+}
+
 export function applyChangeMutation(current, body = {}, session = {}) {
   const next = { ...(current || {}) };
   const changes = Array.isArray(current?.changes) ? [...current.changes] : [];
   if (body.action === "create") {
     const change = cleanChange(current, body.change, session);
-    if (!changes.some((item) => item.id === change.id)) changes.push(change);
+    if (!changes.some((item) => item.id === change.id)) {
+      if (change.status === "approved") assertAssignmentAvailable(changes, change);
+      changes.push(change);
+    }
     next.changes = changes;
     return next;
   }
@@ -95,9 +130,14 @@ export function applyChangeMutation(current, body = {}, session = {}) {
     if (session.role !== "admin") throw new Error("Solo un administrador puede editar turnos directamente.");
     const inputs = Array.isArray(body.changes) ? body.changes : [];
     if (!inputs.length || inputs.length > 12) throw new Error("El lote de cambios es invalido.");
+    if (inputs.every((input) => changes.some((item) => item.id === input?.id))) return current;
+    assertOriginalShiftUnchanged(changes, body.original);
     inputs.forEach((input) => {
       const change = cleanChange(current, input, session);
-      if (!changes.some((item) => item.id === change.id)) changes.push(change);
+      if (!changes.some((item) => item.id === change.id)) {
+        assertAssignmentAvailable(changes, change);
+        changes.push(change);
+      }
     });
     next.changes = changes;
     return next;
@@ -110,6 +150,7 @@ export function applyChangeMutation(current, body = {}, session = {}) {
     if (!validId(id) || !["approved", "rejected"].includes(status)) throw new Error("Revision invalida.");
     const index = changes.findIndex((change) => change.id === id);
     if (index < 0) throw new Error("La solicitud ya no existe.");
+    if (status === "approved") assertAssignmentAvailable(changes, changes[index]);
     changes[index] = {
       ...changes[index],
       status,

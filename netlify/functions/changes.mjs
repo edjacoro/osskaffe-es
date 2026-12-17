@@ -43,7 +43,7 @@ export default async (request) => {
     });
   } catch (error) {
     const message = error.message || "No se pudo guardar la solicitud.";
-    const status = /invalida|no existe|no tiene acceso|Solo un administrador|empleado no existe/i.test(message) ? 400 : 500;
+    const status = error.status || (/invalida|no existe|no tiene acceso|Solo un administrador|empleado no existe/i.test(message) ? 400 : 500);
     return response({ ok: false, error: message }, status);
   }
 };

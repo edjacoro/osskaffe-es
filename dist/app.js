@@ -949,6 +949,7 @@ startApp();
 function startApp() {
   initResponsiveNavigation();
   initRoleScreen();
+  window.addEventListener("focus", () => { if (appRole === "admin") refreshSharedState(); });
   refreshTeamDirectory();
 }
 
@@ -1244,8 +1245,11 @@ function bindEvents() {
   els.mockOnTime.addEventListener("click", createMockPunches);
   els.emailLateReport.addEventListener("click", sendLateReport);
   els.changeForm.addEventListener("submit", handleChangeRequest);
+  document.querySelector("#changeSearch").addEventListener("input", renderChanges);
+  document.querySelector("#vacationYear").addEventListener("input", () => renderVacationSummary(getLocationChanges()));
   els.changeReason.addEventListener("change", syncAdminChangeForm);
   els.changeDate.addEventListener("change", syncAdminChangeForm);
+  els.changeDateEnd.addEventListener("change", syncAdminChangeForm);
   els.trafficForm.addEventListener("submit", handleTrafficImport);
   els.loadTrafficSample.addEventListener("click", loadTrafficSample);
   els.trafficPrevMonth?.addEventListener("click", () => {
@@ -1316,6 +1320,13 @@ function syncAdminChangeForm() {
   });
   document.querySelector("[data-change-action-field]").hidden = leave || extra;
   document.querySelector("[data-change-replacement-field]").hidden = leave || extra;
+  const selected = els.replacementEmployee.value;
+  const from = els.changeDate.value;
+  const until = ranged ? els.changeDateEnd.value : from;
+  const replacements = getEmployees().filter((employee) => !isEmployeeOnVacation(employee.id, from, until));
+  els.replacementEmployee.innerHTML = '<option value="">Sin reemplazo</option>' + replacements.map((employee) =>
+    `<option value="${employee.id}">${escapeHtml(employee.label)}</option>`).join("");
+  if (replacements.some((employee) => employee.id === selected)) els.replacementEmployee.value = selected;
   els.replacementEmployee.disabled = leave || extra;
   if (leave) els.changeAction.value = "absence";
   if (extra) els.changeAction.value = "extra";
@@ -2117,10 +2128,13 @@ function renderDayRow(date) {
 }
 
 function populateShiftEditorEmployees(dateKey, selectedEmployeeId = "") {
-  const employees = getEmployees(true).filter((employee) => isEmployeeActiveOnDate(employee, dateKey));
+  const employees = getEmployees(true).filter((employee) => isEmployeeActiveOnDate(employee, dateKey) && !isEmployeeOnVacation(employee.id, dateKey));
   els.shiftEditorEmployee.innerHTML = employees.map((employee) => `
     <option value="${employee.id}">${escapeHtml(employee.label)}</option>
   `).join("");
+  if (selectedEmployeeId && !employees.some((employee) => employee.id === selectedEmployeeId)) {
+    els.shiftEditorEmployee.selectedIndex = -1;
+  }
   if (employees.some((employee) => employee.id === selectedEmployeeId)) {
     els.shiftEditorEmployee.value = selectedEmployeeId;
   }
@@ -2133,7 +2147,8 @@ function openShiftEditor(button) {
   const end = button.dataset.shiftEnd;
   if (!isDateKey(date) || !employeeId || !start || !end) return;
 
-  activeShiftEdit = { mode: "edit", date, employeeId, start, end };
+  activeShiftEdit = { mode: "edit", date, employeeId, start, end,
+    signature: gridDayChangeSignature(getLocationChanges(), employeeId, date) };
   const employee = getEmployee(employeeId, date);
   if (els.shiftEditorEyebrow) els.shiftEditorEyebrow.textContent = "Editar turno";
   els.shiftEditorTitle.textContent = `${employee.label} · ${formatHumanDate(date)}`;
@@ -2207,6 +2222,7 @@ function getShiftEditorValues() {
   if (!isDateKey(date) || !employeeId || !start || !end || !Number.isFinite(startDecimal) || !Number.isFinite(endDecimal)) {
     return { error: "Completá persona, fecha y horario." };
   }
+  if (isEmployeeOnVacation(employeeId, date)) return { error: "Esta persona está de vacaciones en esa fecha." };
   if (endDecimal <= startDecimal) return { error: "La hora de salida debe ser posterior a la entrada." };
   return { date, employeeId, start, end, startDecimal, endDecimal };
 }
@@ -2282,7 +2298,10 @@ function setShiftEditorBusy(busy, message = "") {
 
 async function persistGridShiftChanges(changes, successMessage) {
   setShiftEditorBusy(true, "Guardando en Netlify...");
-  const result = await persistChangeMutation({ action: "batch-create", changes });
+  const original = activeShiftEdit?.mode === "edit" && changes.some((change) => change.action === "absence")
+    ? { date: activeShiftEdit.date, employeeId: activeShiftEdit.employeeId, signature: activeShiftEdit.signature }
+    : null;
+  const result = await persistChangeMutation({ action: "batch-create", changes, original });
   if (!result.ok) {
     setShiftEditorBusy(false, result.error || "No se pudo guardar el cambio. Volvé a intentarlo.");
     return false;
@@ -2830,13 +2849,74 @@ function renderPunches() {
     .join("");
 }
 
+function isEmployeeOnVacation(employeeId, from, until = from) {
+  return getLocationChanges().some((change) => change.employeeId === employeeId
+    && change.status === "approved" && normalizedAccessText(change.reason) === "vacaciones"
+    && change.date <= until && getChangeEndDate(change) >= from);
+}
+
+function summarizeVacationDays(changes, year) {
+  const first = `${year}-01-01`;
+  const last = `${year}-12-31`;
+  const employees = new Map();
+  for (const change of changes) {
+    if (change.status !== "approved" || normalizedAccessText(change.reason) !== "vacaciones") continue;
+    const start = change.date > first ? change.date : first;
+    const end = getChangeEndDate(change) < last ? getChangeEndDate(change) : last;
+    if (!isDateKey(start) || !isDateKey(end) || start > end) continue;
+    const days = employees.get(change.employeeId) || new Set();
+    for (let day = dateKeyToUtcDay(start); day <= dateKeyToUtcDay(end); day++) days.add(day);
+    employees.set(change.employeeId, days);
+  }
+  const dateOf = (day) => new Date(day * 86400000).toISOString().slice(0, 10);
+  return [...employees.entries()].map(([id, days]) => {
+    const ranges = [];
+    for (const day of [...days].sort((a, b) => a - b)) {
+      const lastRange = ranges.at(-1);
+      if (lastRange && lastRange.end + 1 === day) lastRange.end = day;
+      else ranges.push({ start: day, end: day });
+    }
+    return { id, days: days.size, ranges: ranges.map(({ start, end }) => `${dateOf(start)} a ${dateOf(end)}`) };
+  }).sort((a, b) => b.days - a.days);
+}
+
+function renderVacationSummary(changes) {
+  const input = document.querySelector("#vacationYear");
+  if (!input.value) input.value = String(new Date().getFullYear());
+  if (!/^\d{4}$/.test(input.value) || !input.validity.valid) return;
+  const rows = summarizeVacationDays(changes, input.value);
+  const max = Math.max(1, ...rows.map((row) => row.days));
+  document.querySelector("#vacationSummary").innerHTML = rows.map((row) => `
+    <div class="event-item">
+      <div class="event-topline"><strong>${escapeHtml(getEmployee(row.id).label)}</strong><span>${row.days} días</span></div>
+      <progress style="width:100%" max="${max}" value="${row.days}" aria-label="Días de vacaciones"></progress>
+      <div class="event-meta">${row.ranges.join(" · ")}</div>
+    </div>`).join("") || '<p class="empty-state">Sin vacaciones aprobadas en este año.</p>';
+}
+
+function gridDayChangeSignature(changes, employeeId, date) {
+  return changes.filter((change) => change.status === "approved" && changeAppliesToDate(change, date)
+    && (change.employeeId === employeeId || change.replacementEmployeeId === employeeId))
+    .map((change) => change.id).sort().join("|");
+}
+
 function renderChanges() {
   const pending = getLocationChanges().filter((change) => change.status === "pending").length;
   els.approvalSummary.textContent = `${pending} pendientes`;
 
-  const changes = getLocationChanges();
+  const allChanges = getLocationChanges();
+  renderVacationSummary(allChanges);
+  const terms = normalizedAccessText(document.querySelector("#changeSearch").value).split(/\s+/).filter(Boolean);
+  const changes = allChanges.filter((change) => {
+    const name = getEmployee(change.employeeId, change.date).label;
+    const replacement = change.replacementEmployeeId ? getEmployee(change.replacementEmployeeId, change.date).label : "";
+    const searchable = normalizedAccessText([name, replacement, change.reason, change.note, change.date,
+      getChangeEndDate(change), formatChangeDateRange(change), statusLabel(change.status)].join(" "));
+    return terms.every((term) => searchable.includes(term));
+  });
   if (!changes.length) {
-    renderEmpty(els.changeList);
+    if (terms.length) els.changeList.textContent = "No hay cambios que coincidan con la búsqueda.";
+    else renderEmpty(els.changeList);
     return;
   }
 
@@ -2851,12 +2931,12 @@ function renderChanges() {
       return `
         <article class="event-item">
           <div class="event-topline">
-            <span>${label} · ${employee.label}</span>
+            <span>${label} · ${escapeHtml(employee.label)}</span>
             <span class="status-pill ${statusClass}">${statusLabel(change.status)}</span>
           </div>
           <div class="event-meta">
-            ${formatChangeDateRange(change)} · ${isFullDayChange(change) ? "Jornada completa" : `${change.start}-${change.end}`} · ${change.reason}
-            ${replacement ? ` · Reemplaza ${replacement}` : ""}
+            ${formatChangeDateRange(change)} · ${isFullDayChange(change) ? "Jornada completa" : `${change.start}-${change.end}`} · ${escapeHtml(change.reason)}
+            ${replacement ? ` · Reemplaza ${escapeHtml(replacement)}` : ""}
             ${change.note ? ` · ${escapeHtml(change.note)}` : ""}
           </div>
           ${
@@ -3136,23 +3216,16 @@ async function handleChangeRequest(event) {
   };
   const submitButton = event.submitter || els.changeForm.querySelector('button[type="submit"]');
   if (submitButton) submitButton.disabled = true;
-  state.changes.push(change);
-  saveState({ shared: false });
-  render();
   const result = await persistChangeMutation({ action: "create", change });
   if (submitButton) submitButton.disabled = false;
-  if (!result.ok) {
-    state.changes = state.changes.filter((item) => item.id !== change.id);
-    saveState({ shared: false });
-    render();
+  if (!result.ok || (!result.local && result.payload?.change?.id !== change.id)) {
     alert(`${result.error || "No se pudo guardar la solicitud."} Los datos permanecen en el formulario para que puedas reintentar.`);
     return;
   }
-  if (result.payload?.change) {
-    state.changes = state.changes.map((item) => item.id === change.id ? result.payload.change : item);
-    saveState({ shared: false });
-    render();
-  }
+  state.changes.push(result.payload?.change || change);
+  saveState({ shared: false });
+  syncAdminChangeForm();
+  render();
   els.changeNote.value = "";
 }
 
@@ -3351,7 +3424,7 @@ async function sendSharedMutation(url, body, fallback, method = "PUT") {
           const savedRevision = Number(payload.revision || 0);
           if (savedRevision > sharedStateRevision) {
             sharedStateRevision = savedRevision;
-            sharedStateEtag = `W/\"oss-state-${savedRevision}\"`;
+            sharedStateEtag = null;
           }
           markSharedSaveComplete();
           return { ok: true, payload };
@@ -3851,8 +3924,10 @@ function getShiftsForDate(dateKey, locationId = activeLocationId) {
       change.status === "approved" && changeAppliesToDate(change, dateKey)
     );
     shifts = applyApprovedChangesToShifts(shifts, approved);
+    const vacationIds = new Set(approved.filter((change) => normalizedAccessText(change.reason) === "vacaciones").map((change) => change.employeeId));
 
     return shifts
+      .filter((shift) => !vacationIds.has(shift.employeeId))
       .filter((shift) => getEmployeeLocationId(shift.employeeId) === resolvedLocationId)
       .filter((shift) => isEmployeeActiveOnDate(getEmployee(shift.employeeId, dateKey), dateKey))
       .sort((a, b) => a.start - b.start || a.end - b.end);
@@ -4937,7 +5012,7 @@ async function flushSharedState() {
     }
     const payload = await response.json().catch(() => ({}));
     sharedStateRevision = Math.max(sharedStateRevision, Number(payload.revision || 0));
-    sharedStateEtag = response.headers.get('etag') || sharedStateEtag;
+    sharedStateEtag = null;
     if (sharedStateMutationId === mutationId) sharedStateMutationId = null;
     sharedStateRetryCount = 0;
     setSharedSaveStatus("Datos guardados", "saved");
@@ -5088,7 +5163,7 @@ async function connectSharedState(role, employeeId = null, authData = {}) {
         markSharedSaveComplete();
       }
       if (role !== 'visitor') saveLocalStateSnapshot();
-      backgroundCoordinator.start("shared-state", refreshSharedState, 15000);
+      backgroundCoordinator.start("shared-state", refreshSharedState, role === "admin" ? 4000 : 15000);
       return {
         available: true,
         authenticated: true,
@@ -5147,7 +5222,10 @@ async function refreshSharedState() {
       return;
     }
     state = seedDefaultHolidays(mergeState(DEFAULT_STATE, payload.state));
-    if (appRole === "admin") protectConfirmedExpenses(state);
+    if (appRole === "admin") {
+      protectConfirmedExpenses(state);
+      if (activeShiftEdit) populateShiftEditorEmployees(els.shiftEditorDate.value, els.shiftEditorEmployee.value);
+    }
     sharedStateRevision = incomingRevision;
     sharedStateEtag = response.headers.get('etag') || sharedStateEtag;
     invalidateDerivedData();
