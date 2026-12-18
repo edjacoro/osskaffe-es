@@ -31,9 +31,12 @@ export default async (request) => {
     const ids = body.action === "batch-create"
       ? (body.changes || []).map((change) => change?.id).filter(Boolean)
       : [body.action === "create" ? body.change?.id : body.id].filter(Boolean);
-    const savedChanges = ids
+    let savedChanges = ids
       .map((id) => (state.changes || []).find((change) => change.id === id))
       .filter(Boolean);
+    if (body.action === "cancel" && savedChanges[0]?.batchId) {
+      savedChanges = state.changes.filter((change) => change.batchId === savedChanges[0].batchId);
+    }
     return response({
       ok: true,
       revision: Number(state?._meta?.revision || 0),

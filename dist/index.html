@@ -684,6 +684,15 @@
           </div>
 
           <div class="two-column">
+            <div class="list-surface">
+              <div class="list-heading">
+                <h3>Solicitudes</h3>
+                <span id="approvalSummary">0 pendientes</span>
+              </div>
+              <label for="changeSearch">Buscar cambios</label><input type="search" id="changeSearch" placeholder="Empleado, motivo, fecha o estado">
+              <div id="changeList" class="event-list"></div>
+            </div>
+            <div style="display:grid; gap:1rem">
             <form class="form-surface" id="changeForm">
               <div class="form-grid">
                 <label>
@@ -739,15 +748,7 @@
               </label>
               <button class="primary-button" type="submit">Guardar cambio</button>
             </form>
-
-            <div class="list-surface">
-              <div class="list-heading">
-                <h3>Solicitudes</h3>
-                <span id="approvalSummary">0 pendientes</span>
-              </div>
-              <section><h3>Vacaciones por año</h3><label>Año <input id="vacationYear" type="number" min="1900" max="2200" step="1"></label><div id="vacationSummary" class="event-list"></div></section>
-              <label for="changeSearch">Buscar cambios</label><input type="search" id="changeSearch" placeholder="Empleado, motivo, fecha o estado">
-              <div id="changeList" class="event-list"></div>
+              <section class="list-surface"><h3>Vacaciones por año</h3><label>Año <input id="vacationYear" type="number" min="1900" max="2200" step="1"></label><div id="vacationSummary" class="event-list"></div></section>
             </div>
           </div>
         </section>
@@ -1333,7 +1334,7 @@
     <script src="app-insights.js?v=2"></script>
     <script src="app-contract-pdf.js?v=1"></script>
     <script src="app-sale-clock.js?v=1"></script>
-    <script src="app.js?v=103"></script>
+    <script src="app.js?v=104"></script>
     <script src="install-app.js?v=1"></script>
   </body>
 </html>

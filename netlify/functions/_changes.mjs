@@ -136,10 +136,29 @@ export function applyChangeMutation(current, body = {}, session = {}) {
       const change = cleanChange(current, input, session);
       if (!changes.some((item) => item.id === change.id)) {
         assertAssignmentAvailable(changes, change);
-        changes.push(change);
+        changes.push({ ...change, batchId: String(inputs[0].id) });
       }
     });
     next.changes = changes;
+    return next;
+  }
+
+  if (body.action === "cancel") {
+    if (session.role !== "admin") throw new Error("Solo un administrador puede anular cambios.");
+    if (!validId(body.id)) throw new Error("Solicitud invalida.");
+    const selected = changes.find((change) => change.id === body.id);
+    if (!selected) throw new Error("La solicitud ya no existe.");
+    if (selected.status === "cancelled") return current;
+    if (!["approved", "pending"].includes(selected.status)) {
+      throw Object.assign(new Error("Este cambio ya no se puede anular."), { status: 409 });
+    }
+    const cancelledAt = new Date().toISOString();
+    next.changes = changes.map((change) => {
+      const sameChange = change.id === selected.id || (selected.batchId && change.batchId === selected.batchId);
+      return sameChange && ["approved", "pending"].includes(change.status)
+        ? { ...change, status: "cancelled", cancelledAt, cancelledBy: "Administrador" }
+        : change;
+    });
     return next;
   }
 
@@ -150,6 +169,7 @@ export function applyChangeMutation(current, body = {}, session = {}) {
     if (!validId(id) || !["approved", "rejected"].includes(status)) throw new Error("Revision invalida.");
     const index = changes.findIndex((change) => change.id === id);
     if (index < 0) throw new Error("La solicitud ya no existe.");
+    if (changes[index].status === "cancelled") throw Object.assign(new Error("El cambio fue anulado."), { status: 409 });
     if (status === "approved") assertAssignmentAvailable(changes, changes[index]);
     changes[index] = {
       ...changes[index],

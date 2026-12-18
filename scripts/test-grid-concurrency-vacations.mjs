@@ -20,3 +20,11 @@ original:{date:earlier.date,employeeId:"ana",signature:""}},admin),{status:409})
 assert.equal(applyChangeMutation(first,{action:"batch-create",changes:[earlier],
 original:{date:earlier.date,employeeId:"ana",signature:""}},admin),first);
 console.log("OK: vacaciones, rangos de año y concurrencia de turnos.");
+
+const cancelled = applyChangeMutation(context, {action:"cancel",id:vacation.id}, admin);
+assert.equal(cancelled.changes[0].status,"cancelled");
+assert.deepEqual(logic(cancelled.changes,"2027"),[]);
+assert.equal(applyChangeMutation(cancelled,{action:"batch-create",changes:[extra]},admin).changes.at(-1).id,"extra");
+assert.throws(()=>applyChangeMutation(context,{action:"cancel",id:vacation.id},{role:"employee"}));
+const group=applyChangeMutation(context,{action:"batch-create",changes:[earlier,{...earlier,id:"second"}]},admin);
+assert.deepEqual(applyChangeMutation(group,{action:"cancel",id:"second"},admin).changes.slice(1).map(x=>x.status),["cancelled","cancelled"]);

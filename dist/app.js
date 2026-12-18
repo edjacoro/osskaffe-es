@@ -2926,7 +2926,7 @@ function renderChanges() {
     .map((change) => {
       const employee = getEmployee(change.employeeId, change.date);
       const replacement = change.replacementEmployeeId ? getEmployee(change.replacementEmployeeId, change.date).label : "";
-      const statusClass = change.status === "approved" ? "status-approved" : change.status === "rejected" ? "status-rejected" : "status-pending";
+      const statusClass = change.status === "approved" ? "status-approved" : ["rejected", "cancelled"].includes(change.status) ? "status-rejected" : "status-pending";
       const label = actionLabel(change.action);
       return `
         <article class="event-item">
@@ -2949,11 +2949,17 @@ function renderChanges() {
               `
               : ""
           }
+          ${appRole === "admin" && ["approved", "pending"].includes(change.status)
+            ? `<div class="event-actions"><button class="mini-button danger" type="button" data-cancel-change="${escapeHtml(change.id)}">Anular cambio</button></div>`
+            : ""}
         </article>
       `;
     })
     .join("");
 
+  els.changeList.querySelectorAll("[data-cancel-change]").forEach((button) => {
+    button.addEventListener("click", () => cancelPersonnelChange(button.dataset.cancelChange, button));
+  });
   els.changeList.querySelectorAll("[data-approve]").forEach((button) => {
     button.addEventListener("click", () => updateChangeStatus(button.dataset.approve, "approved"));
   });
@@ -3227,6 +3233,33 @@ async function handleChangeRequest(event) {
   syncAdminChangeForm();
   render();
   els.changeNote.value = "";
+}
+
+async function cancelPersonnelChange(id, button) {
+  if (appRole !== "admin") return;
+  const current = state.changes.find((change) => change.id === id);
+  if (!current || !confirm("¿Anular este cambio y quitar su efecto de la grilla?")) return;
+  button.disabled = true;
+  try {
+    const result = await persistChangeMutation({ action: "cancel", id });
+    if (!result.ok || (!result.local && !result.payload?.changes?.some((change) => change.id === id && change.status === "cancelled"))) {
+      alert(result.error || "Netlify no confirmó la anulación.");
+      return;
+    }
+    const confirmed = new Map((result.payload?.changes || []).map((change) => [change.id, change]));
+    state.changes = state.changes.map((change) => {
+      if (result.local && (change.id === id || (current.batchId && change.batchId === current.batchId))) {
+        return { ...change, status: "cancelled", cancelledAt: new Date().toISOString() };
+      }
+      return confirmed.get(change.id) || change;
+    });
+    sharedStateEtag = null;
+    saveState({ shared: false });
+    syncAdminChangeForm();
+    render();
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function updateChangeStatus(id, status) {
@@ -5716,6 +5749,7 @@ function statusLabel(status) {
     pending: "Pendiente",
     approved: "Aprobado",
     rejected: "Rechazado",
+    cancelled: "Anulado",
   };
   return labels[status] || status;
 }
