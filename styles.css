@@ -2321,18 +2321,31 @@ textarea {
   color: var(--blue-dark);
 }
 
-.visit-mode .nav-item:not([data-tab="schedule"]):not([data-tab="finanzas"]):not([data-tab="reports"]),
+.visit-mode [data-tab="settings"],
+.visit-mode [data-admin-mobile-tab="settings"],
 .visit-mode .topbar-actions,
+.visit-mode #addScheduleShift,
+.visit-mode #storeHoursEditor,
+.visit-mode #trafficForm button[type="submit"],
+.visit-mode #loadTrafficSample,
 .visit-mode #finBistroSync,
-.visit-mode .fin-tab[data-fin-tab="import"],
-.visit-mode .fin-tab[data-fin-tab="presupuesto"],
-.visit-mode #financiasPanel form,
-.visit-mode #financiasPanel .primary-button,
-.visit-mode #financiasPanel .ghost-button,
-.visit-mode #financiasPanel .mini-button,
-.visit-mode #financiasPanel [data-delete-expense],
-.visit-mode #financiasPanel [data-edit-expense],
-.visit-mode #financiasPanel [data-paygroup] {
+.visit-mode #finTodayDate,
+.visit-mode .executive-budget-only,
+.visit-mode #finManualSaleForm,
+.visit-mode #finExpenseForm,
+.visit-mode [data-edit-expense],
+.visit-mode [data-delete-expense],
+.visit-mode [data-edit-manual-sale],
+.visit-mode [data-delete-manual-sale],
+.visit-mode [data-paygroup],
+.visit-mode [data-home-scope],
+.visit-mode #analysisRefreshBistro,
+.visit-mode [data-fin-tab="import"],
+.visit-mode [data-fin-tab="diferidos"],
+.visit-mode [data-fin-tab="presupuesto"],
+.visit-mode [data-fin-tab="audit"],
+.visit-mode .fichas-tab:not([data-fichas-tab="fichas"]):not([data-fichas-tab="vacations"]),
+body:not(.visit-mode) [data-fichas-tab="vacations"] {
   display: none !important;
 }
 

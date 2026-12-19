@@ -54,15 +54,39 @@ export function savePastryRecipe(current, body) {
 }
 
 export default async (request) => {
-  const session = requireSession(request, "admin");
+  if (!["POST", "PUT"].includes(request.method)) return response({ ok: false }, 405);
+  const session = requireSession(request, request.method === "POST" ? "visitor" : "admin");
   if (session instanceof Response) return session;
-  if (request.method !== "PUT") return response({ ok: false }, 405);
   let body;
   try { body = await request.json(); }
   catch { return response({ ok: false, error: "Solicitud inválida." }, 400); }
   try {
-    const next = await updateState((current) => savePastryRecipe(current, body));
-    return response({ ok: true, recipe: next.pastryRecipes[body.recipe.id], revision: next._meta.revision });
+    const next = await updateState((current) => {
+      if (request.method === "POST") {
+        const proposed = savePastryRecipe({}, body).pastryRecipes[body.recipe.id];
+        if (current?.pastryRecipes?.[proposed.id]) throw Object.assign(new Error("La receta ya existe."), { status: 409 });
+        const proposals = current?.pastryProposals || {};
+        if (proposals[proposed.id]) return current;
+        if (Object.keys(proposals).length >= 100) throw Object.assign(new Error("Hay demasiadas propuestas pendientes de revisión."), { status: 409 });
+        return { ...current, pastryProposals: { ...proposals, [proposed.id]: proposed } };
+      }
+      const proposalId = body.proposalId;
+      const proposals = { ...(current?.pastryProposals || {}) };
+      if (body.action === "reject-proposal") {
+        delete proposals[proposalId];
+        return { ...current, pastryProposals: proposals };
+      }
+      if (!proposalId) return savePastryRecipe(current, body);
+      if (current?.pastryRecipes?.[proposalId]?.version === body.version) return current;
+      if (proposalId !== body.recipe?.id || !proposals[proposalId]) {
+        throw Object.assign(new Error("La propuesta ya fue revisada."), { status: 409 });
+      }
+      const saved = savePastryRecipe(current, body);
+      delete proposals[proposalId];
+      return { ...saved, pastryProposals: proposals };
+    });
+    if (request.method === "POST") return response({ ok: true, proposed: true });
+    return response({ ok: true, recipe: next.pastryRecipes?.[body.recipe?.id], revision: next._meta.revision });
   } catch (error) {
     return response({ ok: false, error: error.status ? error.message : "No se pudo guardar la receta." }, error.status || 503);
   }

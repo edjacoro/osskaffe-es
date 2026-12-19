@@ -18,7 +18,7 @@ assert.deepEqual(state.sales, [{ id: "sale" }]);
 const added = savePastryRecipe(state, { ...body, recipe: { ...recipe, id: "nueva-receta" } });
 assert.equal(Object.keys(added.pastryRecipes).length, 2);
 assert.equal(mergeAdminState(added, { pastryRecipes: {} }).pastryRecipes, added.pastryRecipes);
-assert.equal(visitorState(added).pastryRecipes, undefined);
+assert.equal(visitorState(added).pastryRecipes, added.pastryRecipes);
 assert.throws(() => savePastryRecipe({}, { ...body, recipe: { ...recipe, ingredients: [] } }), { status: 400 });
 const req = new Request("https://example.test/api/pastry-recipe", {
   method: "PUT", headers: { cookie: createSessionCookie("employee", "a").split(";")[0] },

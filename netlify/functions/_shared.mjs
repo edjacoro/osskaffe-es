@@ -242,6 +242,7 @@ export function employeeState(fullState, employeeId) {
   return {
     ...fullState,
     monthlyHoursLimits: undefined,
+    pastryProposals: undefined,
     punches: (fullState.punches || []).filter((item) => item.employeeId === employeeId),
     changes: (fullState.changes || []).filter((item) => item.employeeId === employeeId),
     wasteRecords: (fullState.wasteRecords || []).filter((item) => item.employeeId === employeeId),
@@ -258,14 +259,49 @@ export function visitorState(fullState, now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit",
   }).formatToParts(now);
-  const part = (type) => parts.find((item) => item.type === type).value;
+  const part = (type) => parts.find((entry) => entry.type === type).value;
   const date = `${part("year")}-${part("month")}-${part("day")}`;
-  const total = (fullState?.sales || []).reduce((sum, sale) => {
-    if (sale.locationId !== "barcelona" || sale.date !== date) return sum;
+  const fields = (item, keys) => Object.fromEntries(keys.filter((key) => Object.hasOwn(item, key)).map((key) => [key, item[key]]));
+  const source = fullState || {};
+  const atBarcelona = (item) => item?.locationId === "barcelona";
+  const employees = (source.employees || []).filter(atBarcelona)
+    .map((item) => fields(item, ["id", "label", "preferredName", "role", "color", "active", "activeFrom", "inactiveFrom", "locationId"]));
+  const ids = new Set(employees.map((employee) => employee.id));
+  const employeeRecords = (records, project) => Object.fromEntries(
+    Object.entries(records || {}).filter(([id]) => ids.has(id)).map(([id, item]) => [id, project(item)])
+  );
+  const sales = (source.sales || []).filter(atBarcelona).map((sale) => fields(sale, [
+    "id", "date", "time", "hour", "rawDate", "total", "count", "items", "locationId", "ticketNumber",
+    "detailStatus", "paymentMethod", "barista", "_source", "_isBistrosoft", "_isSummary",
+  ]));
+  const madridSales = {};
+  for (const sale of source.sales || []) {
+    if (sale.locationId !== "madrid" || !/^\d{4}-\d{2}-\d{2}$/.test(sale.date)) continue;
     const amount = Number(sale.total);
-    return Number.isFinite(amount) ? sum + amount : sum;
-  }, 0);
-  return { visitorDaily: { locationId: "barcelona", date, total: Math.round(total * 100) / 100 } };
+    if (Number.isFinite(amount)) madridSales[sale.date] = (madridSales[sale.date] || 0) + amount;
+  }
+  const changeFields = ["id", "locationId", "date", "endDate", "dateEnd", "dateTo", "until",
+    "employeeId", "replacementEmployeeId", "reason", "action", "start", "end", "fullDay", "exactShift", "status"];
+  return {
+    visitorDaily: { locationId: "barcelona", date, total: Math.round(sales.filter((sale) => sale.date === date)
+      .reduce((sum, sale) => sum + (Number(sale.total) || 0), 0) * 100) / 100 },
+    visitorHomeMadridSales: madridSales,
+    employees,
+    profiles: employeeRecords(source.profiles, (item) => fields(item, ["fullName", "preferredName", "area", "contractType", "startDate", "locationId"])),
+    baseSchedules: employeeRecords(source.baseSchedules, (item) => item),
+    schedulePlans: { barcelona: source.schedulePlans?.barcelona || [] },
+    locationSettings: { barcelona: fields(source.locationSettings?.barcelona || {}, ["monthlyOpeningHours", "regularOpeningSchedules", "holidays"]) },
+    changes: (source.changes || []).filter((item) => item.status === "approved" && atBarcelona(item) && ids.has(item.employeeId))
+      .map((item) => fields(item, changeFields)),
+    sales,
+    expenses: (source.expenses || []).filter(atBarcelona).map((item) => ({
+      ...fields(item, ["id", "locationId", "date", "amount", "category", "supplier", "description", "paymentMethod", "_source"]),
+      accountingDate: item.isDiferido && item.dueDate ? item.dueDate : item.date,
+    })),
+    wasteRecords: (source.wasteRecords || []).filter(atBarcelona),
+    trafficData: (source.trafficData || []).filter(atBarcelona),
+    pastryRecipes: source.pastryRecipes || {},
+  };
 }
 
 function mergeRecordsById(submitted = [], current = []) {
@@ -1004,7 +1040,7 @@ function mergePersistedBistroExpenses(currentExpenses = [], submittedExpenses = 
 }
 
 export function mergeAdminState(current, submitted) {
-  if (!current || typeof current !== "object") return { ...submitted, monthlyHoursLimits: undefined, pastryRecipes: undefined };
+  if (!current || typeof current !== "object") return { ...submitted, monthlyHoursLimits: undefined, pastryRecipes: undefined, pastryProposals: undefined };
   const salesDeletionTombstones = {
     ...(submitted.salesDeletionTombstones || {}),
     ...(current.salesDeletionTombstones || {}),
@@ -1048,6 +1084,7 @@ export function mergeAdminState(current, submitted) {
     contracts: { ...(submitted.contracts || {}), ...(current.contracts || {}) },
     monthlyHoursLimits: current.monthlyHoursLimits,
     pastryRecipes: current.pastryRecipes,
+    pastryProposals: current.pastryProposals,
     contractHistory: current.contractHistory || submitted.contractHistory || null,
     // Las solicitudes se guardan por /api/changes; una copia global antigua no puede reordenarlas ni resucitarlas.
     changes: current.changes || [],

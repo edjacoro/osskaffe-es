@@ -14,7 +14,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=55" />
+    <link rel="stylesheet" href="styles.css?v=56" />
     <!-- SheetJS para leer archivos Excel (.xlsx) -->
     <script src="xlsx.full.min.js"></script>
   </head>
@@ -387,14 +387,6 @@
     </div>
 
     <!-- ===== APP ADMIN ===== -->
-    <section id="visitorDailyApp" class="visitor-daily" aria-labelledby="visitorDailyTitle" hidden>
-      <header><strong>ÖSS KAFFE</strong><button class="ghost-button" type="button" data-visitor-exit>Salir</button></header>
-      <h1 id="visitorDailyTitle">Barcelona</h1>
-      <p>Facturación diaria · <span data-visitor-date></span></p>
-      <strong class="visitor-daily-total" data-visitor-total aria-live="polite"></strong>
-      <div><button class="ghost-button" type="button" data-visitor-madrid>Madrid</button>
-        <strong data-visitor-status role="status"></strong></div>
-    </section>
     <aside id="expenseRecoveryWarning" class="expense-recovery-warning" role="alert" hidden>
       <span></span> <button class="mini-button" type="button">Recuperar gastos</button>
     </aside>
@@ -762,6 +754,7 @@
           </div>
           <nav class="fin-subnav" aria-label="Secciones de fichas">
             <button class="fichas-tab is-active" data-fichas-tab="fichas" type="button">Fichas</button>
+            <button class="fichas-tab" data-fichas-tab="vacations" type="button">Vacaciones</button>
             <button class="fichas-tab" data-fichas-tab="contratos" type="button">Horas &amp; Contratos</button>
             <button class="fichas-tab" data-fichas-tab="personal" type="button">Personal</button>
             <button class="fichas-tab" data-fichas-tab="punch" type="button">Fichaje</button>
@@ -770,6 +763,7 @@
           <div class="fichas-sub-panel is-visible" data-fichas-panel="fichas">
             <div class="fichas-grid" id="fichasGrid"></div>
           </div>
+          <div class="fichas-sub-panel" data-fichas-panel="vacations"><section class="list-surface"><h3>Vacaciones por año</h3><label>Año <input id="visitorVacationYear" type="number" min="1900" max="2200" step="1"></label><div id="visitorVacationSummary" class="event-list"></div></section></div>
           <div class="fichas-sub-panel" data-fichas-panel="contratos">
             <div style="padding:20px" id="contratosPanel"></div>
           </div>
@@ -1334,7 +1328,7 @@
     <script src="app-insights.js?v=2"></script>
     <script src="app-contract-pdf.js?v=1"></script>
     <script src="app-sale-clock.js?v=1"></script>
-    <script src="app.js?v=104"></script>
+    <script src="app.js?v=105"></script>
     <script src="install-app.js?v=1"></script>
   </body>
 </html>

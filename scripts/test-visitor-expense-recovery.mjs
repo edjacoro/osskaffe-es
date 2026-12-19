@@ -2,12 +2,18 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { visitorState } from "../netlify/functions/_shared.mjs";
 const date = new Date("2026-12-14T23:15:00Z");
-assert.deepEqual(visitorState({
+const view = visitorState({
   sales: [{ date: "2026-12-15", total: 15.2, locationId: "barcelona" },
     { date: "2026-12-15", total: 20, locationId: "madrid" },
     { date: "2026-12-14", total: 8, locationId: "barcelona" }],
   expenses: [{ id: "private" }], employees: [{ id: "private" }],
-}, date), { visitorDaily: { locationId: "barcelona", date: "2026-12-15", total: 15.2 } });
+}, date);
+assert.deepEqual(view.visitorDaily, { locationId: "barcelona", date: "2026-12-15", total: 15.2 });
+assert.equal(view.visitorHomeMadridSales["2026-12-15"], 20);
+assert.equal(view.sales.length, 2);
+assert.deepEqual(view.expenses, []);
+assert.deepEqual(view.employees, []);
+assert.equal(view.pastryProposals, undefined);
 const app = fs.readFileSync(new URL("../app.js", import.meta.url), "utf8");
 const localStorage = { setItem(){}, getItem(){ return null; } };
 const guard = new Function("localStorage", app.slice(app.indexOf("const EXPENSE_RECEIPTS_KEY"), app.indexOf("function renderExpenseRecoveryWarning"))

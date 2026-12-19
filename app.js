@@ -1017,7 +1017,7 @@ function init() {
   render();
   // Carga automática de datos históricos (o re-carga si la versión cambió)
   const HIST_VERSION = '2';
-  if (state.historicalLoaded !== HIST_VERSION) {
+  if (appRole !== 'visitor' && state.historicalLoaded !== HIST_VERSION) {
     loadHistoricalData(HIST_VERSION);
   }
 }
@@ -1363,7 +1363,7 @@ function normalizedAccessText(value) {
 }
 
 function canAccessPastry() {
-  if (appRole === "admin") return true;
+  if (appRole === "admin" || appRole === "visitor") return true;
   if (appRole !== "employee" || !activeEmployeeId) return false;
   const employee = getEmployee(activeEmployeeId);
   const profile = getProfile(activeEmployeeId);
@@ -1431,15 +1431,16 @@ function getPastryRecipes() {
     ...Object.values(saved).filter((recipe) => !defaults.has(recipe.id))];
 }
 
-function openPastryEditor(recipe = null) {
-  if (appRole !== "admin" || document.querySelector("#pastryEditor")) return;
+function openPastryEditor(recipe = null, proposalId = null) {
+  const proposing = appRole === "visitor" && !recipe;
+  if ((!proposing && appRole !== "admin") || document.querySelector("#pastryEditor")) return;
   const dialog = document.createElement("dialog");
   dialog.id = "pastryEditor";
   dialog.className = "pastry-editor";
   dialog.setAttribute("aria-labelledby", "pastryEditorTitle");
   dialog.innerHTML = `
     <form>
-      <h2 id="pastryEditorTitle">${recipe ? "Editar receta" : "Nueva receta"}</h2>
+      <h2 id="pastryEditorTitle">${proposing ? "Proponer receta" : proposalId ? "Revisar propuesta" : recipe ? "Editar receta" : "Nueva receta"}</h2>
       <label>Nombre<input name="name" required maxlength="120" value="${escapeHtml(recipe?.name || "")}"></label>
       <label>Rinde por preparación<input name="yieldLabel" required maxlength="160" value="${escapeHtml(recipe?.yieldLabel || "")}"></label>
       <label>Nota de la receta<textarea name="sourceNote" maxlength="800" rows="2">${escapeHtml(recipe?.sourceNote || "")}</textarea></label>
@@ -1450,7 +1451,7 @@ function openPastryEditor(recipe = null) {
       <div data-pastry-edit-list="procedure"></div>
       <button type="button" class="mini-button" data-add-row="procedure">+ Etapa</button>
       <p data-pastry-editor-status role="status"></p>
-      <footer><button type="submit" class="primary-button">Guardar receta</button>
+      <footer><button type="submit" class="primary-button">${proposing ? "Enviar propuesta" : "Guardar receta"}</button>
       <button type="button" class="ghost-button" data-pastry-editor-close>Cancelar</button></footer>
     </form>`;
   const form = dialog.querySelector("form");
@@ -1495,11 +1496,11 @@ function openPastryEditor(recipe = null) {
   form.querySelector("[data-pastry-editor-close]").onclick = () => dialog.close();
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
   const id = recipe?.id || `recipe-${crypto.randomUUID()}`;
-  const expectedVersion = recipe?.version || null;
+  const expectedVersion = proposalId ? null : recipe?.version || null;
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (appRole !== "admin") return;
+    if (appRole !== "admin" && !proposing) return;
     const rows = (kind) => Array.from(form.querySelectorAll(`[data-pastry-edit-list="${kind}"] fieldset`),
       (row) => Object.fromEntries(Array.from(row.querySelectorAll("[data-value]"), (input) =>
         [input.dataset.value, input.type === "checkbox" ? input.checked : input.value.trim()])));
@@ -1526,14 +1527,21 @@ function openPastryEditor(recipe = null) {
     const preventClose = (cancel) => cancel.preventDefault();
     dialog.addEventListener("cancel", preventClose);
     status.textContent = "Guardando receta…";
-    const result = await sendSharedMutation("/api/pastry-recipe", { recipe: next, expectedVersion, version }, "No se pudo guardar la receta.");
+    const result = await sendSharedMutation("/api/pastry-recipe", { recipe: next, expectedVersion, version, proposalId },
+      proposing ? "No se pudo enviar la propuesta." : "No se pudo guardar la receta.", proposing ? "POST" : "PUT");
     dialog.removeEventListener("cancel", preventClose);
     controls.forEach((item) => { item.disabled = false; });
+    if (proposing && result.ok && result.payload?.proposed) {
+      dialog.close();
+      alert("Propuesta enviada para revisión.");
+      return;
+    }
     if (!result.ok || (!result.local && !result.payload?.recipe)) {
       status.textContent = result.error || "El servidor no confirmó el guardado.";
       return;
     }
     (state.pastryRecipes ||= {})[id] = result.payload?.recipe || { ...next, version };
+    if (proposalId) delete state.pastryProposals?.[proposalId];
     if (!result.local) sharedStateEtag = null;
     saveState({ shared: false });
     activePastryRecipeId = id;
@@ -1559,8 +1567,12 @@ function renderPastryContainer(container) {
     </div>
     <div class="pastry-actions">
       <button type="button" class="ghost-button" data-pastry-print>Imprimir recetario completo · PDF</button>
-      ${appRole === "admin" ? '<button type="button" class="ghost-button" data-pastry-edit>Editar receta</button><button type="button" class="primary-button" data-pastry-new>Nueva receta</button>' : ""}
+      ${appRole === "admin" ? '<button type="button" class="ghost-button" data-pastry-edit>Editar receta</button><button type="button" class="primary-button" data-pastry-new>Nueva receta</button>' : appRole === "visitor" ? '<button type="button" class="ghost-button" data-pastry-new>Proponer receta</button>' : ""}
     </div>
+    ${appRole === "admin" && Object.keys(state.pastryProposals || {}).length ? `<section class="list-surface"><h3>Recetas propuestas</h3>
+      ${Object.values(state.pastryProposals).map((item) => `<div class="event-topline"><span>${escapeHtml(item.name)}</span>
+        <button type="button" class="mini-button" data-review-recipe="${escapeHtml(item.id)}">Revisar</button>
+        <button type="button" class="mini-button danger" data-reject-recipe="${escapeHtml(item.id)}">Descartar</button></div>`).join("")}</section>` : ""}
     <div class="pastry-recipe-tabs" role="tablist" aria-label="Recetas de pastelería">
       ${recipes.map((entry) => `
         <button class="pastry-recipe-tab${entry.id === recipe.id ? " is-active" : ""}" type="button"
@@ -1654,7 +1666,7 @@ function renderPasteleria() {
   updatePastryAccessVisibility();
   const adminContainer = document.querySelector("#pastryContent");
   const employeeContainer = document.querySelector("#empPastryContent");
-  if (appRole === "admin") renderPastryContainer(adminContainer);
+  if (["admin", "visitor"].includes(appRole)) renderPastryContainer(adminContainer);
   else if (adminContainer) adminContainer.innerHTML = "";
   if (appRole === "employee" && canAccessPastry()) renderPastryContainer(employeeContainer);
   else if (employeeContainer) employeeContainer.innerHTML = "";
@@ -1676,6 +1688,25 @@ function bindPastryEvents(container) {
   if (!container || container.dataset.pastryBound === "true") return;
   container.dataset.pastryBound = "true";
   container.addEventListener("click", (event) => {
+    const review = event.target.closest("[data-review-recipe]");
+    if (review && appRole === "admin") {
+      const id = review.dataset.reviewRecipe;
+      return openPastryEditor(state.pastryProposals?.[id], id);
+    }
+    const reject = event.target.closest("[data-reject-recipe]");
+    if (reject && appRole === "admin") {
+      if (!confirm("¿Descartar esta propuesta?")) return;
+      const proposalId = reject.dataset.rejectRecipe;
+      reject.disabled = true;
+      sendSharedMutation("/api/pastry-recipe", { action: "reject-proposal", proposalId }, "No se pudo descartar la propuesta.")
+        .then((result) => {
+          if (!result.ok) { reject.disabled = false; alert(result.error); return; }
+          delete state.pastryProposals?.[proposalId];
+          sharedStateEtag = null;
+          renderPasteleria();
+        });
+      return;
+    }
     if (event.target.closest("[data-pastry-new]")) return openPastryEditor();
     if (event.target.closest("[data-pastry-edit]")) {
       const id = container.querySelector("[data-pastry-card]")?.dataset.pastryCard;
@@ -1698,8 +1729,8 @@ function bindPastryEvents(container) {
 }
 
 function setActiveTab(tab) {
-  if (tab === "pastry" && appRole !== "admin") return;
-  if (appRole === "visitor") return;
+  if (tab === "pastry" && !["admin", "visitor"].includes(appRole)) return;
+  if (appRole === "visitor" && !["home", "schedule", "pastry", "fichas", "traffic", "finanzas", "reports"].includes(tab)) return;
   if (tab === 'punch' || tab === 'changes') {
     setActiveFichasTab(tab);
     tab = 'fichas';
@@ -1736,11 +1767,15 @@ function renderActiveAdminPanel(tab = activeAdminTab) {
     renderPdfWeekPicker();
     renderLegend();
     renderSchedule();
-    renderStoreHoursEditor();
+    if (appRole !== "visitor") renderStoreHoursEditor();
     renderMetrics();
   } else if (tab === "pastry") renderPasteleria();
   else if (tab === "fichas") {
     renderAdminFichas();
+    if (appRole === "visitor") {
+      if (activeFichasTab === "vacations") renderVacationSummary(getLocationChanges(), "visitorVacationYear", "visitorVacationSummary");
+      return;
+    }
     // Una sincronización en segundo plano no debe borrar un importe que se está escribiendo.
     if (!document.activeElement?.matches('#contratosPanel .contratos-input, #contratosPanel .settlement-input')) renderContratosPanel();
     renderPersonnelPanel();
@@ -1820,16 +1855,7 @@ function renderExpenseRecoveryWarning() {
   };
 }
 
-function renderVisitorDaily() {
-  const daily = state.visitorDaily;
-  const panel = document.querySelector("#visitorDailyApp");
-  panel.querySelector("[data-visitor-date]").textContent = daily?.date ? formatHumanDate(daily.date) : "";
-  panel.querySelector("[data-visitor-total]").textContent =
-    daily && Number.isFinite(daily.total) ? formatEur(daily.total) : "No disponible";
-}
-
 function render() {
-  if (appRole === "visitor") return renderVisitorDaily();
   renderExpenseRecoveryWarning();
   const year = activeMonth.getFullYear();
   const month = activeMonth.getMonth();
@@ -2444,7 +2470,7 @@ function getMonthMetricsForLocation(monthDate, locationId) {
   const monthKey = monthInputValue(monthDate);
   const sales = getLocationSales(locationId).filter((sale) => sale.date.startsWith(monthKey));
   const expenses = getLocationExpenses(locationId).filter((expense) => {
-    const effectiveDate = expense.isDiferido && expense.dueDate ? expense.dueDate : expense.date;
+    const effectiveDate = expense.accountingDate || (expense.isDiferido && expense.dueDate ? expense.dueDate : expense.date);
     return String(effectiveDate || "").startsWith(monthKey);
   });
   const totalSales = sales.reduce((sum, sale) => sum + Number(sale.total || 0), 0);
@@ -2661,7 +2687,7 @@ function renderAdminHome() {
   const selectedDate = parseDateKey(selectedKey);
   const isHistoricalDay = selectedKey !== todayKey;
   const monthDate = firstDayOfMonth(selectedDate);
-  const locationIds = adminHomeScope === "both" ? EXECUTIVE_LOCATION_IDS : [activeLocationId];
+  const locationIds = appRole !== "visitor" && adminHomeScope === "both" ? EXECUTIVE_LOCATION_IDS : [activeLocationId];
   const dayRows = locationIds.map((locationId) => calcDayMetricsForLocation(selectedKey, locationId));
   const metrics = OssInsights.combineFinancialMetrics(dayRows);
   const monthRows = locationIds.map((locationId) => getMonthMetricsForLocation(monthDate, locationId));
@@ -2744,6 +2770,11 @@ function renderAdminHome() {
     els.adminHomeComparison.innerHTML = locationIds.map((locationId, index) =>
       renderExecutiveStoreCard(locationId, dayRows[index], monthRows[index], coverages[index], projections[index], isHistoricalDay)
     ).join("");
+    if (appRole === "visitor") {
+      const madrid = Number(state.visitorHomeMadridSales?.[selectedKey] || 0);
+      els.adminHomeComparison.classList.remove("is-single");
+      els.adminHomeComparison.insertAdjacentHTML("beforeend", `<article class="form-surface"><h3>Madrid</h3><p>Ventas del día</p><strong>${formatEur(madrid)}</strong></article>`);
+    }
   }
   if (els.adminHomeConfidence) {
     els.adminHomeConfidence.innerHTML = locationIds
@@ -2880,13 +2911,13 @@ function summarizeVacationDays(changes, year) {
   }).sort((a, b) => b.days - a.days);
 }
 
-function renderVacationSummary(changes) {
-  const input = document.querySelector("#vacationYear");
+function renderVacationSummary(changes, yearId = "vacationYear", summaryId = "vacationSummary") {
+  const input = document.getElementById(yearId);
   if (!input.value) input.value = String(new Date().getFullYear());
   if (!/^\d{4}$/.test(input.value) || !input.validity.valid) return;
   const rows = summarizeVacationDays(changes, input.value);
   const max = Math.max(1, ...rows.map((row) => row.days));
-  document.querySelector("#vacationSummary").innerHTML = rows.map((row) => `
+  document.getElementById(summaryId).innerHTML = rows.map((row) => `
     <div class="event-item">
       <div class="event-topline"><strong>${escapeHtml(getEmployee(row.id).label)}</strong><span>${row.days} días</span></div>
       <progress style="width:100%" max="${max}" value="${row.days}" aria-label="Días de vacaciones"></progress>
@@ -3435,6 +3466,7 @@ function enqueueSharedMutation(task) {
 }
 
 async function sendSharedMutation(url, body, fallback, method = "PUT") {
+  if (appRole === "visitor" && !(url === "/api/pastry-recipe" && method === "POST")) return { ok: false, error: "Acceso de solo lectura." };
   if (!sharedStateEnabled) {
     if (isLocalAppRuntime()) return { ok: true, local: true, payload: null };
     const error = "No hay una sesión activa con Netlify. Volvé a ingresar antes de guardar.";
@@ -5122,7 +5154,7 @@ async function connectSharedState(role, employeeId = null, authData = {}) {
     sharedStateEtag = stateResponse.headers.get('etag') || null;
 
     if (role === "visit" && payload.state?.visitorDaily) {
-      state = { visitorDaily: payload.state.visitorDaily };
+      loadVisitorView(payload.state);
       return { available: true, authenticated: true };
     }
     if (role === "visit") throw new Error("No se pudo abrir la facturación diaria.");
@@ -5250,8 +5282,8 @@ async function refreshSharedState() {
 
     suppressSharedStateSave = true;
     if (appRole === "visitor") {
-      state = { visitorDaily: payload.state.visitorDaily };
-      renderVisitorDaily();
+      loadVisitorView(payload.state);
+      render();
       return;
     }
     state = seedDefaultHolidays(mergeState(DEFAULT_STATE, payload.state));
@@ -6248,11 +6280,14 @@ function setAdminMode(locationId = DEFAULT_LOCATION_ID) {
   appRole = "admin";
   updatePastryAccessVisibility();
   document.body.classList.remove("visit-mode", "employee-mode");
+  els.visitorThreshold.readOnly = false;
+  els.minimumVisitors.readOnly = false;
   document.body.classList.add("admin-mode");
   document.querySelector("#role-screen").hidden = true;
   document.querySelector("#employee-app").hidden = true;
   document.querySelector(".app-shell").hidden = false;
   updateAdminStoreSwitch();
+  if (activeFichasTab === "vacations") setActiveFichasTab("fichas");
   if (!adminInited) {
     adminInited = true;
     init();
@@ -6299,23 +6334,38 @@ async function enterEmployeeMode(employeeId) {
   }
 }
 
+const VISITOR_FIN_TABS = new Set(["hoy", "resumen", "expenses", "waste", "monthly", "pnl", "executive", "analysis", "ai"]);
+
+function loadVisitorView(payload) {
+  state = { ...DEFAULT_STATE, ...payload, contracts: {}, budgets: {}, profiles: payload.profiles || {},
+    employees: payload.employees || [], baseSchedules: payload.baseSchedules || {},
+    schedulePlans: payload.schedulePlans || {}, locationSettings: payload.locationSettings || {} };
+  activeLocationId = "barcelona";
+  invalidateDerivedData();
+}
+
 function setVisitMode() {
   activeLocationId = "barcelona";
   appRole = "visitor";
   activeEmployeeId = null;
   document.body.classList.remove("admin-mode", "employee-mode");
   document.body.classList.add("visit-mode");
+  els.visitorThreshold.readOnly = true;
+  els.minimumVisitors.readOnly = true;
   document.querySelector("#role-screen").hidden = true;
   document.querySelector("#employee-app").hidden = true;
-  document.querySelector(".app-shell").hidden = true;
-  renderExpenseRecoveryWarning();
-  const panel = document.querySelector("#visitorDailyApp");
-  panel.hidden = false;
-  panel.querySelector("[data-visitor-exit]").onclick = () => exitToRoleScreen();
-  const status = panel.querySelector("[data-visitor-status]");
-  status.textContent = "";
-  panel.querySelector("[data-visitor-madrid]").onclick = () => { status.textContent = "PROXIMAMENTE"; };
-  renderVisitorDaily();
+  document.querySelector(".app-shell").hidden = false;
+  document.querySelector("#adminExit").textContent = "Salir";
+  adminHomeScope = "store";
+  activeReportTab = "executive";
+  if (!adminInited) {
+    adminInited = true;
+    init();
+  }
+  setActiveFichasTab("fichas");
+  updateAdminStoreSwitch();
+  updateMobileNavigationContext();
+  setActiveTab("home");
   backgroundCoordinator.start("shared-state", refreshSharedState, 15000);
 }
 
@@ -6339,7 +6389,6 @@ async function exitToRoleScreen(options = {}) {
   document.querySelector("#pinError").hidden = true;
   document.querySelector("#visitPasswordInput").value = "";
   document.querySelector("#employeePasswordInput").value = "";
-  document.querySelector("#visitorDailyApp").hidden = true;
   renderExpenseRecoveryWarning();
   document.querySelector("#role-screen").hidden = false;
 }
@@ -6895,6 +6944,7 @@ function mountRrhhPanels() {
 }
 
 function setActiveFichasTab(tab) {
+  if (appRole === "visitor" && !["fichas", "vacations"].includes(tab)) return;
   activeFichasTab = tab;
   document.querySelectorAll('.fichas-tab').forEach((button) => {
     const selected = button.dataset.fichasTab === tab;
@@ -6908,9 +6958,11 @@ function setActiveFichasTab(tab) {
   if (tab === 'personal') renderPersonnelPanel();
   if (tab === 'punch') renderPunches();
   if (tab === 'changes') renderChanges();
+  if (tab === 'vacations') renderVacationSummary(getLocationChanges(), "visitorVacationYear", "visitorVacationSummary");
 }
 
 function initFichasContratos() {
+  document.querySelector("#visitorVacationYear").addEventListener("input", () => renderVacationSummary(getLocationChanges(), "visitorVacationYear", "visitorVacationSummary"));
   document.querySelectorAll('.fichas-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       setActiveFichasTab(btn.dataset.fichasTab);
@@ -8102,7 +8154,19 @@ function renderContratosPanel() {
 
 function renderAdminFichas() {
   const container = document.querySelector("#fichasGrid");
-  if (!container || appRole !== "admin") return;
+  if (!container) return;
+  if (appRole === "visitor") {
+    container.innerHTML = getEmployees(true).map((employee) => {
+      const profile = getProfile(employee.id);
+      return `<article class="form-surface"><strong>${escapeHtml(employee.label)}</strong>
+        <p>${escapeHtml(profile.fullName || employee.label)} · ${escapeHtml(profile.area || employee.role || "")}</p>
+        ${profile.contractType ? `<p>Contrato: ${escapeHtml(profile.contractType)}</p>` : ""}
+        ${profile.startDate ? `<p>Alta: ${escapeHtml(profile.startDate)}</p>` : ""}
+      </article>`;
+    }).join("");
+    return;
+  }
+  if (appRole !== "admin") return;
   container.addEventListener("click", openMonthlyHoursFromFicha);
 
   const today = toDateInput(new Date());
@@ -8775,7 +8839,7 @@ function initFinanzas() {
   document.querySelectorAll('.fin-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       setActiveFinTab(btn.dataset.finTab);
-      if (btn.dataset.finTab === 'hoy') openFinTodayDatePicker();
+      if (btn.dataset.finTab === 'hoy' && appRole === 'admin') openFinTodayDatePicker();
     });
   });
 
@@ -8787,6 +8851,7 @@ function initFinanzas() {
       finTodayDate = event.target.value;
       finActiveMonth = firstDayOfMonth(new Date(`${finTodayDate}T12:00:00`));
       renderFinanzas();
+      if (appRole !== "admin") return;
       await syncBistrosoftDay(finTodayDate, true, { skipItemEnrichment: true });
       const coverage = getBistroDayItemCoverage(finTodayDate, activeLocationId);
       if (coverage.totalTickets > coverage.detailTickets) {
@@ -8905,6 +8970,7 @@ function initFinanzas() {
 }
 
 async function handleBistrosoftSyncClick() {
+  if (appRole !== "admin") return;
   if (finBistroSync.available === false) {
     await initBistrosoftSync();
     if (finBistroSync.available === false) {
@@ -8922,6 +8988,7 @@ async function handleBistrosoftSyncClick() {
 }
 
 async function initBistrosoftSync() {
+  if (appRole !== "admin") return;
   backgroundCoordinator.stop("bistro-sync");
   finBistroSync.available = null;
   finBistroSync.backendAvailable = null;
@@ -9090,6 +9157,7 @@ async function pollBistrosoftDayDetailRepair(locationId, date, jobId) {
 }
 
 async function startBistrosoftDayDetailRepair({ automatic = false } = {}) {
+  if (appRole !== "admin") return;
   if (finBistroSync.available === false || !finTodayDate) return;
   const date = finTodayDate;
   const locationId = activeLocationId;
@@ -9280,6 +9348,7 @@ function mergeBistroSaleForClient(sale, locationId, previousIndex, preferPreviou
 }
 
 async function syncBistrosoftRange(from, until, silent = true, options = {}) {
+  if (appRole !== "admin") return;
   if (finBistroSync.syncing) return;
 
   finBistroSync.syncing = true;
@@ -9604,6 +9673,7 @@ function renderFinSyncStatus() {
 }
 
 function setActiveFinTab(tab) {
+  if (appRole === "visitor" && !VISITOR_FIN_TABS.has(tab)) return;
   if (tab === 'hoy' && activeFinTab !== 'hoy') finTodayDate = toDateInput(new Date());
   activeFinTab = tab;
   if (['executive', 'audit', 'analysis', 'ai'].includes(tab)) activeReportTab = tab;
@@ -9614,7 +9684,7 @@ function setActiveFinTab(tab) {
     panel.classList.toggle('is-visible', panel.dataset.finPanel === tab);
   });
   renderFinanzas();
-  if (tab === 'audit' || tab === 'executive') syncBistrosoftAuditMonth();
+  if (appRole === 'admin' && (tab === 'audit' || tab === 'executive')) syncBistrosoftAuditMonth();
 }
 
 function resetFinTodayView() {
@@ -9652,6 +9722,7 @@ function syncBistrosoftAuditMonth(month = finActiveMonth) {
 }
 
 async function syncBistrosoftAuditRange(from, until) {
+  if (appRole !== "admin") return;
   try {
     const payloads = await Promise.all(['barcelona', 'madrid'].map(async (locationId) => {
       const query = new URLSearchParams({ from, until, location: locationId });
@@ -10601,7 +10672,7 @@ function renderFinPnl() {
     groupIds.forEach((id) => { byGroup[id] = 0; });
     // Para gastos diferidos TC usar dueDate; para el resto usar date
     locationExpenses.filter((e) => {
-      const effectiveDate = (e.isDiferido && e.dueDate) ? e.dueDate : e.date;
+      const effectiveDate = e.accountingDate || ((e.isDiferido && e.dueDate) ? e.dueDate : e.date);
       return effectiveDate.startsWith(monthKey);
     }).forEach((e) => {
       const groupId = getPnlExpenseGroupId(e.category);
@@ -11679,17 +11750,18 @@ function formatExecutiveDelta(current, previous) {
 function renderFinExecutive() {
   const container = document.querySelector("#finExecutiveContent");
   if (!container) return;
+  const locationIds = appRole === "visitor" ? ["barcelona"] : EXECUTIVE_LOCATION_IDS;
   const previousMonth = addMonths(finActiveMonth, -1);
-  const monthRows = EXECUTIVE_LOCATION_IDS.map((locationId) => getMonthMetricsForLocation(finActiveMonth, locationId));
-  const previousRows = EXECUTIVE_LOCATION_IDS.map((locationId) => getMonthMetricsForLocation(previousMonth, locationId));
+  const monthRows = locationIds.map((locationId) => getMonthMetricsForLocation(finActiveMonth, locationId));
+  const previousRows = locationIds.map((locationId) => getMonthMetricsForLocation(previousMonth, locationId));
   const combined = OssInsights.combineFinancialMetrics(monthRows);
   const previousCombined = OssInsights.combineFinancialMetrics(previousRows);
-  const budgetSales = EXECUTIVE_LOCATION_IDS.reduce((sum, locationId) =>
+  const budgetSales = locationIds.reduce((sum, locationId) =>
     sum + getBudgetSalesForLocation(finActiveMonth, locationId), 0);
   const budgetExecution = budgetSales > 0 ? (combined.totalSales / budgetSales) * 100 : null;
   const monthLabel = `${MONTH_NAMES[finActiveMonth.getMonth()]} ${finActiveMonth.getFullYear()}`;
 
-  const storeRows = EXECUTIVE_LOCATION_IDS.map((locationId, index) => {
+  const storeRows = locationIds.map((locationId, index) => {
     const metrics = monthRows[index];
     const previous = previousRows[index];
     const budget = getBudgetSalesForLocation(finActiveMonth, locationId);
@@ -11702,11 +11774,11 @@ function renderFinExecutive() {
       <td class="fin-cell-num">${metrics.ticketCount ? formatEur(metrics.avgTicket) : "—"}</td>
       <td class="fin-cell-num">${metrics.totalExpenses ? formatEur(metrics.totalExpenses) : "—"}</td>
       <td class="fin-cell-num ${resultClass}">${metrics.totalSales || metrics.totalExpenses ? `${metrics.result >= 0 ? "+" : ""}${formatEur(metrics.result)}` : "—"}</td>
-      <td class="fin-cell-num">${budget > 0 ? `${(metrics.totalSales / budget * 100).toLocaleString("es-ES", { maximumFractionDigits: 1 })}%` : "—"}</td>
+      <td class="fin-cell-num executive-budget-only">${budget > 0 ? `${(metrics.totalSales / budget * 100).toLocaleString("es-ES", { maximumFractionDigits: 1 })}%` : "—"}</td>
     </tr>`;
   }).join("");
 
-  const productivityRows = EXECUTIVE_LOCATION_IDS.map((locationId, index) => {
+  const productivityRows = locationIds.map((locationId, index) => {
     const productivity = getLaborProductivityForLocation(finActiveMonth, locationId, monthRows[index]);
     const hoursDifferenceClass = productivity.punchedHours > 0
       ? (productivity.hoursDifference > 0.05 ? "fin-cell-negative" : productivity.hoursDifference < -0.05 ? "fin-cell-positive" : "")
@@ -11726,25 +11798,25 @@ function renderFinExecutive() {
     </tr>`;
   }).join("");
 
-  const confidenceCards = EXECUTIVE_LOCATION_IDS
+  const confidenceCards = locationIds
     .map((locationId) => renderDataConfidenceCard(getDataConfidenceForLocation(finActiveMonth, locationId)))
     .join("");
 
   container.innerHTML = `
     <section class="executive-report-heading">
-      <div><p class="eyebrow">Barcelona + Madrid</p><h3>Resumen ejecutivo · ${monthLabel}</h3></div>
+      <div><p class="eyebrow">${locationIds.map((id) => getLocation(id).label).join(" + ")}</p><h3>Resumen ejecutivo · ${monthLabel}</h3></div>
       <p>Comparación mensual construida con ventas, gastos, grilla, fichajes y estado de Bistrosoft.</p>
     </section>
     <div class="executive-kpi-grid">
       <article><span>Ventas del mes</span><strong>${combined.totalSales ? formatEur(combined.totalSales) : "—"}</strong>${formatExecutiveDelta(combined.totalSales, previousCombined.totalSales)}</article>
       <article><span>Tickets</span><strong>${combined.ticketCount ? combined.ticketCount.toLocaleString("es-ES") : "—"}</strong><small>Ticket promedio ${combined.ticketCount ? formatEur(combined.avgTicket) : "—"}</small></article>
       <article class="${combined.result >= 0 ? "is-positive" : "is-negative"}"><span>Resultado</span><strong>${combined.totalSales || combined.totalExpenses ? `${combined.result >= 0 ? "+" : ""}${formatEur(combined.result)}` : "—"}</strong><small>Gastos ${combined.totalExpenses ? formatEur(combined.totalExpenses) : "—"}</small></article>
-      <article><span>Objetivo de ventas</span><strong>${budgetSales > 0 ? formatEur(budgetSales) : "—"}</strong><small>${budgetExecution === null ? "Sin presupuesto cargado" : `${budgetExecution.toLocaleString("es-ES", { maximumFractionDigits: 1 })}% ejecutado`}</small></article>
+      <article class="executive-budget-only"><span>Objetivo de ventas</span><strong>${budgetSales > 0 ? formatEur(budgetSales) : "—"}</strong><small>${budgetExecution === null ? "Sin presupuesto cargado" : `${budgetExecution.toLocaleString("es-ES", { maximumFractionDigits: 1 })}% ejecutado`}</small></article>
     </div>
     <section class="executive-report-section">
       <div class="section-heading-compact"><div><p class="eyebrow">Comparación</p><h3>Rendimiento por tienda</h3></div></div>
       <div class="fin-table-wrap"><table class="fin-table executive-table">
-        <thead><tr><th>Tienda</th><th class="fin-cell-num">Ventas</th><th class="fin-cell-num">Vs. mes anterior</th><th class="fin-cell-num">Tickets</th><th class="fin-cell-num">Ticket prom.</th><th class="fin-cell-num">Gastos</th><th class="fin-cell-num">Resultado</th><th class="fin-cell-num">Presupuesto</th></tr></thead>
+        <thead><tr><th>Tienda</th><th class="fin-cell-num">Ventas</th><th class="fin-cell-num">Vs. mes anterior</th><th class="fin-cell-num">Tickets</th><th class="fin-cell-num">Ticket prom.</th><th class="fin-cell-num">Gastos</th><th class="fin-cell-num">Resultado</th><th class="fin-cell-num executive-budget-only">Presupuesto</th></tr></thead>
         <tbody>${storeRows}</tbody>
       </table></div>
     </section>
@@ -13233,7 +13305,7 @@ function exportPnlCsv() {
     const byGroup = {};
     groupIds.forEach((id) => { byGroup[id] = 0; });
     locationExpenses.filter((expense) => {
-      const effectiveDate = expense.isDiferido && expense.dueDate ? expense.dueDate : expense.date;
+      const effectiveDate = expense.accountingDate || (expense.isDiferido && expense.dueDate ? expense.dueDate : expense.date);
       return effectiveDate.startsWith(mk);
     }).forEach((expense) => {
       const groupId = getPnlExpenseGroupId(expense.category);

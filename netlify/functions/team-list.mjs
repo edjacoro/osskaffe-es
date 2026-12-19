@@ -1,4 +1,5 @@
 import {
+  getSession,
   readStateEntry,
   requireSession,
   response,
@@ -73,6 +74,7 @@ export default async (request) => {
   }
 
   if (request.method !== "GET") return response({ ok: false }, 405);
+  if (getSession(request)?.role === "visitor") return response({ ok: false }, 403);
   const { state } = await readStateEntry();
   return response({
     ok: true,
